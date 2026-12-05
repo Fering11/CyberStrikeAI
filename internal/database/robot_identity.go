@@ -18,6 +18,7 @@ type RobotUserBinding struct {
 	ExternalUserID string    `json:"externalUserId"`
 	RBACUserID     string    `json:"rbacUserId"`
 	Enabled        bool      `json:"enabled"`
+	AlertsOnly     bool      `json:"alertsOnly"`
 	CreatedAt      time.Time `json:"createdAt"`
 	UpdatedAt      time.Time `json:"updatedAt"`
 }
@@ -32,6 +33,15 @@ func normalizeRobotIdentity(platform, externalUserID string) (string, string, er
 }
 
 func (db *DB) CreateRobotBindingCode(userID, codeHash string, expiresAt time.Time) error {
+	return db.createRobotBindingCode(userID, codeHash, expiresAt, false)
+}
+
+// CreateRobotAlertBindingCode pairs a delivery address without authorizing incoming commands.
+func (db *DB) CreateRobotAlertBindingCode(userID, codeHash string, expiresAt time.Time) error {
+	return db.createRobotBindingCode(userID, codeHash, expiresAt, true)
+}
+
+func (db *DB) createRobotBindingCode(userID, codeHash string, expiresAt time.Time, alertsOnly bool) error {
 	userID = strings.TrimSpace(userID)
 	codeHash = strings.TrimSpace(codeHash)
 	if userID == "" || codeHash == "" || !expiresAt.After(time.Now()) {
@@ -47,7 +57,7 @@ func (db *DB) CreateRobotBindingCode(userID, codeHash string, expiresAt time.Tim
 	if _, err = tx.Exec(`DELETE FROM robot_binding_codes WHERE rbac_user_id = ? OR expires_at <= ? OR used_at IS NOT NULL`, userID, now); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`INSERT INTO robot_binding_codes (code_hash, rbac_user_id, expires_at, created_at) VALUES (?, ?, ?, ?)`, codeHash, userID, expiresAt, now); err != nil {
+	if _, err = tx.Exec(`INSERT INTO robot_binding_codes (code_hash, rbac_user_id, expires_at, created_at, alerts_only) VALUES (?, ?, ?, ?, ?)`, codeHash, userID, expiresAt, now, alertsOnly); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -72,13 +82,14 @@ func (db *DB) ConsumeRobotBindingCode(platform, externalUserID, codeHash string)
 	defer func() { _ = tx.Rollback() }()
 
 	var userID string
+	var alertsOnly bool
 	now := time.Now()
 	if err = tx.QueryRow(`
-		SELECT c.rbac_user_id
+		SELECT c.rbac_user_id, c.alerts_only
 		FROM robot_binding_codes c
 		JOIN rbac_users u ON u.id = c.rbac_user_id
 		WHERE c.code_hash = ? AND c.used_at IS NULL AND c.expires_at > ? AND u.enabled = 1
-	`, codeHash, now).Scan(&userID); err != nil {
+	`, codeHash, now).Scan(&userID, &alertsOnly); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, fmt.Errorf("binding code is invalid or expired")
 		}
@@ -92,13 +103,15 @@ func (db *DB) ConsumeRobotBindingCode(platform, externalUserID, codeHash string)
 		return nil, fmt.Errorf("binding code has already been used")
 	}
 	if _, err = tx.Exec(`
-		INSERT INTO robot_user_bindings (id, platform, external_user_id, rbac_user_id, enabled, created_at, updated_at)
-		VALUES (?, ?, ?, ?, 1, ?, ?)
+		INSERT INTO robot_user_bindings (id, platform, external_user_id, rbac_user_id, enabled, created_at, updated_at, alerts_only)
+		VALUES (?, ?, ?, ?, 1, ?, ?, ?)
 		ON CONFLICT(platform, external_user_id) DO UPDATE SET
+			alerts_only = CASE WHEN robot_user_bindings.rbac_user_id = excluded.rbac_user_id AND robot_user_bindings.enabled = 1
+				THEN MIN(robot_user_bindings.alerts_only, excluded.alerts_only) ELSE excluded.alerts_only END,
 			rbac_user_id = excluded.rbac_user_id,
 			enabled = 1,
 			updated_at = excluded.updated_at
-	`, uuid.New().String(), platform, externalUserID, userID, now, now); err != nil {
+	`, uuid.New().String(), platform, externalUserID, userID, now, now, alertsOnly); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -117,7 +130,7 @@ func (db *DB) ResolveRobotRBACAccess(platform, externalUserID string) (*RBACAcce
 		SELECT b.rbac_user_id
 		FROM robot_user_bindings b
 		JOIN rbac_users u ON u.id = b.rbac_user_id
-		WHERE b.platform = ? AND b.external_user_id = ? AND b.enabled = 1 AND u.enabled = 1
+		WHERE b.platform = ? AND b.external_user_id = ? AND b.enabled = 1 AND b.alerts_only = 0 AND u.enabled = 1
 	`, platform, externalUserID).Scan(&userID)
 	if err == sql.ErrNoRows {
 		return nil, fmt.Errorf("robot identity is not bound")
@@ -130,7 +143,7 @@ func (db *DB) ResolveRobotRBACAccess(platform, externalUserID string) (*RBACAcce
 
 func (db *DB) ListRobotUserBindings(userID string) ([]RobotUserBinding, error) {
 	rows, err := db.Query(`
-		SELECT id, platform, external_user_id, rbac_user_id, enabled, created_at, updated_at
+		SELECT id, platform, external_user_id, rbac_user_id, enabled, alerts_only, created_at, updated_at
 		FROM robot_user_bindings WHERE rbac_user_id = ? ORDER BY updated_at DESC
 	`, strings.TrimSpace(userID))
 	if err != nil {
@@ -140,12 +153,13 @@ func (db *DB) ListRobotUserBindings(userID string) ([]RobotUserBinding, error) {
 	var out []RobotUserBinding
 	for rows.Next() {
 		var b RobotUserBinding
-		var enabled int
+		var enabled, alertsOnly int
 		var createdAt, updatedAt string
-		if err := rows.Scan(&b.ID, &b.Platform, &b.ExternalUserID, &b.RBACUserID, &enabled, &createdAt, &updatedAt); err != nil {
+		if err := rows.Scan(&b.ID, &b.Platform, &b.ExternalUserID, &b.RBACUserID, &enabled, &alertsOnly, &createdAt, &updatedAt); err != nil {
 			return nil, err
 		}
 		b.Enabled = enabled != 0
+		b.AlertsOnly = alertsOnly != 0
 		b.CreatedAt = parseDBTime(createdAt)
 		b.UpdatedAt = parseDBTime(updatedAt)
 		out = append(out, b)

@@ -1,13 +1,17 @@
-/** 左侧会话列表：搜索、项目过滤、分页、新建/重命名/置顶/删除/批量删除。 */
+/** 左侧会话列表：搜索、项目过滤、分页与会话操作。 */
 import { useEffect, useId, useMemo, useState } from 'react';
 import {
-    Button, Checkbox, Empty, Input, List, Pagination, Popconfirm, Select, Skeleton, Tooltip, Typography
+    Button, Checkbox, Dropdown, Empty, Input, List, Pagination, Popconfirm, Select, Skeleton, Tooltip, Typography
 } from '@douyinfe/semi-ui';
-import { IconChevronDown, IconDelete, IconEdit, IconFolder, IconPlus, IconRefresh, IconSearch, IconStar } from '@douyinfe/semi-icons';
-import { ErrorBanner } from '../../components/ui';
-import { useT } from '../../lib/i18n';
+import { IconChevronDown, IconDelete, IconDownload, IconEdit, IconFolder, IconPlus, IconRefresh, IconSearch, IconStar } from '@douyinfe/semi-icons';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../lib/auth';
+import ConversationGraph from './ConversationGraph';
+import { ErrorBanner, toastError } from '../../components/ui';
+import { useI18n, useT } from '../../lib/i18n';
 import { formatProjectOptionLabel } from '../../lib/project-options';
 import { formatDateTime } from '../../lib/format';
+import { downloadConversationMarkdown } from './conversation-markdown';
 
 const { Text } = Typography;
 
@@ -15,10 +19,29 @@ function ConversationRow({
     item, active, editing, editingTitle, onStartEdit, onEditingTitle, onCommitEdit, onCancelEdit,
     onSelect, onPin, onDelete, canWrite, canDelete, selected, onToggleSelect, batchMode
 }) {
-    const t = useT();
+    const navigate = useNavigate();
+    const { hasPermission } = useAuth();
+    const [graphOpen, setGraphOpen] = useState(false);
+    const { t, lang } = useI18n();
+    const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
+    const [downloading, setDownloading] = useState(false);
     const title = String(item.title || t('chat.untitled', null, '未命名对话'));
+    const downloadLabel = t('contextMenu.downloadMarkdown', null, '下载 Markdown');
+
+    async function download(includeToolDetails) {
+        setDownloadMenuOpen(false);
+        setDownloading(true);
+        try {
+            await downloadConversationMarkdown(item.id, includeToolDetails, lang);
+        } catch (error) {
+            toastError(error, t('chat.downloadConversationFailed', null, '下载对话失败'));
+        } finally {
+            setDownloading(false);
+        }
+    }
     return (
         <div className={`chat-conv-item ${active ? 'is-active' : ''}`}>
+            {graphOpen && <ConversationGraph item={item} onClose={() => setGraphOpen(false)} />}
             {batchMode && (
                 <Checkbox
                     className="chat-conv-check"
@@ -47,7 +70,15 @@ function ConversationRow({
                 </div>
             ) : (
                 <>
-                    <button type="button" className="chat-conv-main" aria-current={active ? 'true' : undefined} title={title} onClick={() => onSelect(item.id)}>
+                    <button
+                        type="button" className="chat-conv-main" aria-current={active ? 'true' : undefined}
+                        title={title} onClick={() => onSelect(item.id)}
+                        onContextMenu={event => {
+                            if (batchMode || downloading) return;
+                            event.preventDefault();
+                            setDownloadMenuOpen(true);
+                        }}
+                    >
                         <span className="chat-conv-title">
                             {item.pinned && <IconStar size="small" className="chat-conv-pin" />}
                             <span className="chat-conv-title-text">{title}</span>
@@ -58,6 +89,27 @@ function ConversationRow({
                     </button>
                     {!batchMode && (
                         <div className="chat-conv-actions">
+                            <Dropdown
+                                trigger="click"
+                                visible={downloadMenuOpen}
+                                onVisibleChange={setDownloadMenuOpen}
+                                menu={[
+                                    ...(hasPermission('vulnerability:read') ? [{ node: 'item', name: t('contextMenu.viewVulnerabilities'), onClick: () => {
+                                        setDownloadMenuOpen(false);
+                                        navigate('/vulnerabilities?conversation_id=' + encodeURIComponent(item.id));
+                                    } }] : []),
+                                    ...(hasPermission('attackchain:read') ? [{ node: 'item', name: t('contextMenu.viewAttackChain'), onClick: () => {
+                                        setDownloadMenuOpen(false);
+                                        setGraphOpen(true);
+                                    } }] : []),
+                                    { node: 'title', name: downloadLabel },
+                                    { node: 'item', name: t('contextMenu.downloadMarkdownSummary', null, '简版'), onClick: () => download(false) },
+                                    { node: 'item', name: t('contextMenu.downloadMarkdownFull', null, '完整版'), onClick: () => download(true) }
+                                ]}
+                            >
+                                <Button size="small" theme="borderless" aria-label={downloadLabel} title={downloadLabel}
+                                    icon={<IconDownload />} loading={downloading} />
+                            </Dropdown>
                             {canWrite && (
                                 <Tooltip content={t('chat.renameConversationTitle', null, '重命名')}>
                                     <Button size="small" theme="borderless" aria-label={t('chat.renameConversationTitle', null, '重命名')} icon={<IconEdit />} onClick={() => onStartEdit(item)} />

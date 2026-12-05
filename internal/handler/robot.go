@@ -1159,7 +1159,7 @@ func (h *RobotHandler) cmdBindUser(platform, userID, code string) string {
 			ResourceType: "robot_binding", ResourceID: platform + ":" + fmt.Sprintf("%x", hint[:4]), Message: "机器人平台账号绑定成功",
 		})
 	}
-	return fmt.Sprintf("绑定成功，当前身份：%s。后续操作将实时使用该用户的 RBAC 权限。", name)
+	return fmt.Sprintf("绑定成功，当前账号：%s。", name)
 }
 
 func (h *RobotHandler) cmdUnbindUser(platform, userID string) string {
@@ -1787,7 +1787,11 @@ func (h *RobotHandler) CreateRobotBindingCode(c *gin.Context) {
 	raw := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(random)
 	code := raw[:4] + "-" + raw[4:]
 	expiresAt := time.Now().Add(robotBindingCodeTTL)
-	if err := h.db.CreateRobotBindingCode(session.UserID, hashRobotBindingCode(code), expiresAt); err != nil {
+	createCode := h.db.CreateRobotBindingCode
+	if c.Query("purpose") == "alerts" {
+		createCode = h.db.CreateRobotAlertBindingCode
+	}
+	if err := createCode(session.UserID, hashRobotBindingCode(code), expiresAt); err != nil {
 		h.logger.Warn("创建机器人绑定码失败", zap.String("user_id", session.UserID), zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成绑定码失败"})
 		return
@@ -1817,7 +1821,7 @@ func (h *RobotHandler) ListMyRobotBindings(c *gin.Context) {
 		sum := sha256.Sum256([]byte(binding.ExternalUserID))
 		items = append(items, gin.H{
 			"id": binding.ID, "platform": binding.Platform, "external_user_hint": fmt.Sprintf("%x", sum[:4]),
-			"enabled": binding.Enabled, "created_at": binding.CreatedAt, "updated_at": binding.UpdatedAt,
+			"enabled": binding.Enabled, "alerts_only": binding.AlertsOnly, "created_at": binding.CreatedAt, "updated_at": binding.UpdatedAt,
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"bindings": items})

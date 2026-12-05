@@ -7,7 +7,7 @@ import { SEVERITY_LABEL } from '../../lib/format';
 
 export const SEVERITY_CODES = ['critical', 'high', 'medium', 'low', 'info'];
 export const STATUS_CODES = ['open', 'confirmed', 'fixed', 'ignored', 'false_positive'];
-export const FILTER_KEYS = ['q', 'severity', 'status', 'archived', 'project_id', 'conversation_tag', 'task_tag', 'assessment_id'];
+export const FILTER_KEYS = ['q', 'severity', 'status', 'archived', 'project_id', 'conversation_id', 'task_id', 'conversation_tag', 'task_tag', 'assessment_id'];
 export const DEFAULT_PAGE_SIZE = 20;
 export const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -126,21 +126,4 @@ export function hostPortText(asset) {
 export function shortId(value, size = 8) {
     const text = String(value || '');
     return text.length > size ? `${text.slice(0, size)}…` : text;
-}
-
-/**
- * 落盘文本文件。导出接口返回的是 {files:[{filename,content}]} JSON，
- * 只有单条下载才是二进制，所以这里按内容生成 Blob（与 lib/http downloadFile 同套路）。
- */
-export function saveTextFile(filename, content) {
-    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = filename;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return filename;
 }
