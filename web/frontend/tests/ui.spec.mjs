@@ -458,7 +458,7 @@ test('theme: menu switches dark/light, actual primary colors, reload preserves p
     await visit(page, 'dashboard');
     let current = label('theme.system', '跟随系统');
     for (const [theme, name, hex, rgb] of [
-        ['dark', label('theme.dark', '暗色'), '#81a7ff', 'rgb(129, 167, 255)'],
+        ['dark', label('theme.dark', '暗色'), '#7aaaff', 'rgb(122, 170, 255)'],
         ['light', label('theme.light', '浅色'), '#3266e3', 'rgb(50, 102, 227)']
     ]) {
         await button(page.locator('.cs-header'), current).click();
@@ -565,12 +565,13 @@ for (const width of [1440, 1024, 390]) {
             await expect(button(header, label('chat.tokenUsage', 'Token 用量'))).toHaveCount(0);
             await expect(button(header, label('chat.refreshConversation'))).toHaveCount(stored ? 1 : 0);
             await expect(button(composer, label('chat.sessionSettingsTitle', '会话设置'))).toHaveCount(0);
-            const [workspaceBox, titleBox, textBox, actionsBox] = await Promise.all(
-                [main.locator('.chat-main'), title, header.locator('.chat-header-main'), header.locator('.chat-header-actions')]
+            const [workspaceBox, titleBox, clusterBox, actionsBox] = await Promise.all(
+                [main.locator('.chat-main'), title, header.locator('.chat-title-cluster'), header.locator('.chat-header-actions')]
                     .map(element => element.boundingBox())
             );
-            expect(titleBox.x - workspaceBox.x).toBeGreaterThanOrEqual(workspaceBox.width <= 560 ? 12 : 24);
-            expect(actionsBox.x >= textBox.x + textBox.width || actionsBox.y >= textBox.y + textBox.height).toBe(true);
+            expect(titleBox.x - workspaceBox.x).toBeGreaterThanOrEqual(workspaceBox.width <= 560 ? 12 : 20);
+            // 操作区在标题簇右侧，不与标题 / 标签重叠。
+            expect(actionsBox.x).toBeGreaterThanOrEqual(clusterBox.x + clusterBox.width - 1);
             for (const action of await header.getByRole('button').all()) {
                 await expect(action).toBeInViewport({ ratio: 1 });
             }
@@ -583,15 +584,18 @@ for (const width of [1440, 1024, 390]) {
             await expect(project).toHaveText(stored ? PROJECT.name : label('chat.defaultWorkspace', '默认工作区'));
             const contextBox = await context.boundingBox();
             const projectBounds = await project.boundingBox();
-            expect(projectBounds.x + projectBounds.width).toBeLessThan(contextBox.x + contextBox.width - 16);
             const box = await card.boundingBox();
             const inputBox = await input.boundingBox();
-            expect(contextBox.y).toBeCloseTo(box.y + 1, 0);
-            expect(contextBox.y + contextBox.height).toBeLessThan(inputBox.y);
+            // 工作区选择器完整落在输入卡内（工具行可换行，但不允许溢出卡片）。
+            expect(projectBounds.x).toBeGreaterThanOrEqual(box.x);
+            expect(projectBounds.x + projectBounds.width).toBeLessThanOrEqual(box.x + box.width);
+            // 工具行在卡片底部：草稿之下、卡片下边框之内。
+            expect(inputBox.y + inputBox.height).toBeLessThanOrEqual(contextBox.y);
+            expect(contextBox.y + contextBox.height).toBeLessThanOrEqual(box.y + box.height);
             for (const control of await context.getByRole('combobox').all()) {
                 await expect(control).toBeInViewport({ ratio: 1 });
                 const bounds = await control.boundingBox();
-                expect(bounds.y + bounds.height).toBeLessThanOrEqual(inputBox.y);
+                expect(bounds.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height);
             }
             const attachment = button(composer, label('chat.attachmentsLabel', '附件'));
             const hitl = button(composer, label('chat.hitlTitle'));
@@ -603,7 +607,12 @@ for (const width of [1440, 1024, 390]) {
                 toolbarBoxes.push(await control.boundingBox());
             }
             for (let index = 1; index < toolbarBoxes.length; index++) {
-                expect(toolbarBoxes[index].x).toBeGreaterThanOrEqual(toolbarBoxes[index - 1].x + toolbarBoxes[index - 1].width);
+                const previous = toolbarBoxes[index - 1];
+                const current = toolbarBoxes[index];
+                // 同一行内不允许重叠；窄宽时工具行换行，行间不比较。
+                if (Math.abs(previous.y - current.y) < 1) {
+                    expect(current.x).toBeGreaterThanOrEqual(previous.x + previous.width);
+                }
             }
             await screenshot(page, testInfo, `chat-header-${stored ? 'long-title' : 'new'}-${width}`);
             await model.click();
@@ -1055,17 +1064,21 @@ test('chat: floating composer stays aligned and shows focus', async ({ page, moc
     const input = composer.getByRole('textbox', { name: label('chat.composerLabel', '对话内容') });
     await expect(assistant).toBeVisible();
 
-    const [timeline, footer, box] = await Promise.all(
-        [messages, composer, composerBox].map(element => element.boundingBox())
+    const stack = panel.locator('.chat-composer-stack');
+    const firstMessage = messages.locator('.chat-msg').first();
+    const [timeline, stackBox, box, messageBox] = await Promise.all(
+        [messages, stack, composerBox, firstMessage].map(element => element.boundingBox())
     );
-    expect(footer.x).toBeCloseTo(timeline.x, 0);
-    expect(footer.width).toBeCloseTo(timeline.width, 0);
-    expect(footer.y).toBeCloseTo(timeline.y + timeline.height, 0);
-    expect(box.x).toBeGreaterThanOrEqual(timeline.x);
-    expect(box.width).toBeLessThanOrEqual(footer.width);
+    // 输入区紧贴消息滚动容器下沿；卡片在 stack 内水平居中。
+    expect(stackBox.y).toBeCloseTo(timeline.y + timeline.height, 0);
+    expect(box.x).toBeCloseTo(stackBox.x + (stackBox.width - box.width) / 2, 0);
+    expect(box.width).toBeLessThanOrEqual(stackBox.width);
+    // 输入卡与正文列同轴居中：卡片左缘比正文列左缘宽出 16px，右缘不窄于正文列。
+    expect(box.x).toBeCloseTo(messageBox.x - 16, 0);
+    expect(box.x + box.width).toBeGreaterThan(messageBox.x + messageBox.width);
     await expect(composer).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(composerBox).toHaveCSS('border-top-width', '1px');
-    await expect(composerBox).toHaveCSS('border-radius', '20px');
+    await expect(composerBox).toHaveCSS('border-radius', '14px');
 
     const borderColor = await composerBox.evaluate(node => getComputedStyle(node).borderTopColor);
     await input.click();
@@ -1219,7 +1232,7 @@ test('deep assessment: graph label color follows the theme with the graph open',
     await button(page.locator('.cs-header'), label('theme.system', '跟随系统')).click();
     await page.getByRole('menuitem', { name: label('theme.dark', '暗色'), exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await expect(nodeLabel).toHaveCSS('color', 'rgb(232, 237, 246)');
+    await expect(nodeLabel).toHaveCSS('color', 'rgb(249, 250, 251)');
     expect(mockApi.calls('GET', `${path}/graph`)).toHaveLength(reads);
     await screenshot(page, testInfo, 'assessment-graph-dark');
     expect(mockApi.writes()).toEqual([]);

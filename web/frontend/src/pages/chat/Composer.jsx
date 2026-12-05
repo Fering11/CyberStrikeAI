@@ -251,7 +251,7 @@ export default function Composer({
     const sendDisabled = blocked || checkingRun || roleDisabled || uploadingCount > 0;
 
     return (
-        <div className="chat-composer chat-scroll">
+        <div className="chat-composer">
             {blocked && (
                 <Banner
                     type="warning"
@@ -263,113 +263,7 @@ export default function Composer({
                         : t('chat.noExecutePermission', null, '当前账号没有智能体执行权限（agent:execute），发送已禁用。')}
                 />
             )}
-            <div className="chat-composer-shell">
-                <div className="chat-composer-box">
-                    {/* 顶部一行：模式 / 工作区 / 角色 / 人机协同（可横向滚动），附件键靠右常驻 */}
-                    <div className="chat-composer-head">
-                        <div className="chat-composer-head-list">
-                            <span id={modeLabelId} hidden>{t('chat.agentModeSelectAria', null, '选择对话执行模式')}</span>
-                            <Select
-                                value={mode}
-                                optionList={modeOptions}
-                                renderSelectedItem={option => <span title={option.title}>{option.title}</span>}
-                                onChange={onModeChange}
-                                prefix={<IconDesktop aria-hidden="true" />}
-                                className="chat-context-select chat-composer-mode"
-                                dropdownClassName="chat-mode-dropdown chat-scroll"
-                                size="small"
-                                position="topLeft"
-                                aria-labelledby={modeLabelId}
-                                disabled={busy || blocked}
-                            />
-                            <span className="chat-context-divider" aria-hidden="true" />
-                            <span id={projectLabelId} hidden>{t('chat.chooseWorkspace', null, '选择会话工作区')}</span>
-                            <Select
-                                value={projectId}
-                                optionList={projectOptions}
-                                onChange={value => {
-                                    if (value === CREATE_PROJECT) onCreateProject?.();
-                                    else onProjectChange(value);
-                                }}
-                                prefix={<IconFolder aria-hidden="true" />}
-                                className="chat-context-select chat-composer-project"
-                                dropdownClassName="chat-project-dropdown chat-scroll"
-                                dropdownMatchSelectWidth={false}
-                                position="topLeft"
-                                size="small"
-                                renderSelectedItem={option => <span title={option.label}>{option.label}</span>}
-                                aria-labelledby={projectLabelId}
-                                disabled={busy || projectDisabled || !canWrite}
-                            />
-                            {onRoleChange && (
-                                <>
-                                    <span className="chat-context-divider" aria-hidden="true" />
-                                    <span id={roleLabelId} hidden>{t('chat.selectRole', null, '选择角色')}</span>
-                                    <Select
-                                        value={role || ''}
-                                        optionList={roleOptions}
-                                        onChange={onRoleChange}
-                                        prefix={selectedRole?.icon
-                                            ? <span className="chat-role-icon" aria-hidden="true">{selectedRole.icon}</span>
-                                            : <IconUser aria-hidden="true" />}
-                                        className="chat-context-select chat-composer-role"
-                                        dropdownClassName="chat-role-dropdown chat-scroll"
-                                        dropdownMatchSelectWidth={false}
-                                        position="topLeft"
-                                        size="small"
-                                        renderSelectedItem={option => <span title={option.description || option.name}>{option.name}</span>}
-                                        aria-labelledby={roleLabelId}
-                                        disabled={busy || roleDisabled || !canWrite}
-                                    />
-                                </>
-                            )}
-                            <span className="chat-context-divider" aria-hidden="true" />
-                            <button
-                                type="button"
-                                className="chat-hitl-chip"
-                                aria-label={t('chat.hitlTitle', null, '人机协同')}
-                                title={t('chat.hitlTitle', null, '人机协同')}
-                                disabled={!onOpenHitl}
-                                onClick={onOpenHitl}
-                            >
-                                <IconShield size="small" aria-hidden="true" />
-                                <span className="chat-chip-label">{t('chat.hitlTitle', null, '人机协同')}</span>
-                            </button>
-                            <span className="chat-context-divider" aria-hidden="true" />
-                            <Popover
-                                trigger="click"
-                                position="topRight"
-                                className="chat-model-popover"
-                                condition={!busy}
-                                content={<ModelSettings model={model} busy={busy || blocked} canReadConfig={canReadConfig} />}
-                            >
-                                <button
-                                    type="button"
-                                    className="chat-model-trigger"
-                                    aria-label={t('chat.modelSettingsAria', null, '选择 AI 通道、模型与推理设置')}
-                                    aria-haspopup="dialog"
-                                    title={`${channelName} · ${reasoningLabel}`}
-                                    disabled={busy}
-                                >
-                                    <span className="chat-model-name">{channelName}</span>
-                                    <span className="chat-model-effort">{reasoningLabel}</span>
-                                    <IconChevronDown size="small" aria-hidden="true" />
-                                </button>
-                            </Popover>
-                        </div>
-                        <Tooltip content={t('chat.selectFile', null, '选择附件')}>
-                            <button
-                                type="button"
-                                className="chat-attach-pinned"
-                                aria-label={t('chat.attachmentsLabel', null, '附件')}
-                                title={t('chat.selectFile', null, '选择附件')}
-                                disabled={blocked}
-                                onClick={() => fileRef.current?.click()}
-                            >
-                                <IconPlus />
-                            </button>
-                        </Tooltip>
-                    </div>
+            <div className="chat-composer-box">
                     <input
                         ref={fileRef}
                         type="file"
@@ -416,8 +310,8 @@ export default function Composer({
                             </button>
                         </div>
                     )}
-                    {/* 正文：整行留给文本，发送键占据右下角窄槽（绝对定位，始终贴最后一行） */}
-                    <div className="chat-composer-body">
+                    {/* 草稿：输入卡内唯一的滚动盒，外层上限 336px（14 行） */}
+                    <div className="chat-draft">
                         <TextArea
                             className="chat-textarea"
                             borderless
@@ -429,40 +323,143 @@ export default function Composer({
                             aria-label={t('chat.composerLabel', null, '对话内容')}
                             placeholder={t('chat.composerPlaceholder', null, '描述目标、授权范围与需求，或附上相关材料…')}
                         />
-                        {sending ? (
-                            <Tooltip content={t('chat.stop', null, '停止')}>
-                                <button
-                                    type="button"
-                                    className="chat-send-btn is-stop"
-                                    aria-label={t('chat.stop', null, '停止')}
-                                    title={t('chat.stop', null, '停止')}
-                                    onClick={onStop}
-                                    disabled={!canStop}
-                                >
-                                    <IconStop aria-hidden="true" />
-                                </button>
-                            </Tooltip>
-                        ) : (
-                            <Tooltip content={t('chat.sendHint', null, 'Enter 发送 · Shift+Enter 换行')}>
-                                <button
-                                    type="button"
-                                    className="chat-send-btn"
-                                    aria-label={t('chat.send', null, '发送')}
-                                    title={t('chat.send', null, '发送')}
-                                    disabled={sendDisabled}
-                                    onClick={onSend}
-                                >
-                                    <IconArrowUp aria-hidden="true" />
-                                </button>
-                            </Tooltip>
-                        )}
                     </div>
-                    {uploadingCount > 0 && (
-                        <Text type="tertiary" size="small" role="status">
-                            {t('chat.waitingAttachmentsUpload', null, '附件上传中…')}
-                        </Text>
-                    )}
+                    {/* 工具行在卡片底部：左组（附件 + 模式 / 工作区 / 角色 / 人机协同），右组（模型 + 发送） */}
+                    <div className="chat-composer-row">
+                        <div className="chat-composer-context">
+                            <Tooltip content={t('chat.selectFile', null, '选择附件')}>
+                                <button
+                                    type="button"
+                                    className="chat-attach-btn"
+                                    aria-label={t('chat.attachmentsLabel', null, '附件')}
+                                    title={t('chat.selectFile', null, '选择附件')}
+                                    disabled={blocked}
+                                    onClick={() => fileRef.current?.click()}
+                                >
+                                    <IconPlus />
+                                </button>
+                            </Tooltip>
+                            <span id={modeLabelId} hidden>{t('chat.agentModeSelectAria', null, '选择对话执行模式')}</span>
+                            <Select
+                                value={mode}
+                                optionList={modeOptions}
+                                renderSelectedItem={option => <span title={option.title}>{option.title}</span>}
+                                onChange={onModeChange}
+                                prefix={<IconDesktop aria-hidden="true" />}
+                                className="chat-context-select chat-composer-mode"
+                                dropdownClassName="chat-mode-dropdown chat-scroll"
+                                size="small"
+                                position="topLeft"
+                                aria-labelledby={modeLabelId}
+                                disabled={busy || blocked}
+                            />
+                            <span id={projectLabelId} hidden>{t('chat.chooseWorkspace', null, '选择会话工作区')}</span>
+                            <Select
+                                value={projectId}
+                                optionList={projectOptions}
+                                onChange={value => {
+                                    if (value === CREATE_PROJECT) onCreateProject?.();
+                                    else onProjectChange(value);
+                                }}
+                                prefix={<IconFolder aria-hidden="true" />}
+                                className="chat-context-select chat-composer-project"
+                                dropdownClassName="chat-project-dropdown chat-scroll"
+                                dropdownMatchSelectWidth={false}
+                                position="topLeft"
+                                size="small"
+                                renderSelectedItem={option => <span title={option.label}>{option.label}</span>}
+                                aria-labelledby={projectLabelId}
+                                disabled={busy || projectDisabled || !canWrite}
+                            />
+                            {onRoleChange && (
+                                <>
+                                    <span id={roleLabelId} hidden>{t('chat.selectRole', null, '选择角色')}</span>
+                                    <Select
+                                        value={role || ''}
+                                        optionList={roleOptions}
+                                        onChange={onRoleChange}
+                                        prefix={selectedRole?.icon
+                                            ? <span className="chat-role-icon" aria-hidden="true">{selectedRole.icon}</span>
+                                            : <IconUser aria-hidden="true" />}
+                                        className="chat-context-select chat-composer-role"
+                                        dropdownClassName="chat-role-dropdown chat-scroll"
+                                        dropdownMatchSelectWidth={false}
+                                        position="topLeft"
+                                        size="small"
+                                        renderSelectedItem={option => <span title={option.description || option.name}>{option.name}</span>}
+                                        aria-labelledby={roleLabelId}
+                                        disabled={busy || roleDisabled || !canWrite}
+                                    />
+                                </>
+                            )}
+                            <button
+                                type="button"
+                                className="chat-hitl-chip"
+                                aria-label={t('chat.hitlTitle', null, '人机协同')}
+                                title={t('chat.hitlTitle', null, '人机协同')}
+                                disabled={!onOpenHitl}
+                                onClick={onOpenHitl}
+                            >
+                                <IconShield size="small" aria-hidden="true" />
+                                <span className="chat-chip-label">{t('chat.hitlTitle', null, '人机协同')}</span>
+                            </button>
+                        </div>
+                        <div className="chat-composer-trailing">
+                            <Popover
+                                trigger="click"
+                                position="topRight"
+                                className="chat-model-popover"
+                                condition={!busy}
+                                content={<ModelSettings model={model} busy={busy || blocked} canReadConfig={canReadConfig} />}
+                            >
+                                <button
+                                    type="button"
+                                    className="chat-model-trigger"
+                                    aria-label={t('chat.modelSettingsAria', null, '选择 AI 通道、模型与推理设置')}
+                                    aria-haspopup="dialog"
+                                    title={`${channelName} · ${reasoningLabel}`}
+                                    disabled={busy}
+                                >
+                                    <span className="chat-model-name">{channelName}</span>
+                                    <span className="chat-model-effort">{reasoningLabel}</span>
+                                    <IconChevronDown size="small" aria-hidden="true" />
+                                </button>
+                            </Popover>
+                            {sending ? (
+                                <Tooltip content={t('chat.stop', null, '停止')}>
+                                    <button
+                                        type="button"
+                                        className="chat-send-btn is-stop"
+                                        aria-label={t('chat.stop', null, '停止')}
+                                        title={t('chat.stop', null, '停止')}
+                                        onClick={onStop}
+                                        disabled={!canStop}
+                                    >
+                                        <IconStop aria-hidden="true" />
+                                    </button>
+                                </Tooltip>
+                            ) : (
+                                <Tooltip content={t('chat.sendHint', null, 'Enter 发送 · Shift+Enter 换行')}>
+                                    <button
+                                        type="button"
+                                        className="chat-send-btn"
+                                        aria-label={t('chat.send', null, '发送')}
+                                        title={t('chat.send', null, '发送')}
+                                        disabled={sendDisabled}
+                                        onClick={onSend}
+                                    >
+                                        <IconArrowUp aria-hidden="true" />
+                                    </button>
+                                </Tooltip>
+                            )}
+                        </div>
+                    </div>
                 </div>
+                {uploadingCount > 0 && (
+                    <Text type="tertiary" size="small" role="status">
+                        {t('chat.waitingAttachmentsUpload', null, '附件上传中…')}
+                    </Text>
+                )}
                 {metrics && metrics.hasAny && (
                     <div className="chat-composer-metrics" aria-label={t('chat.composerMetrics', null, '对话用量统计')}>
                         <span className="chat-metric-group">
@@ -497,7 +494,6 @@ export default function Composer({
                         )}
                     </div>
                 )}
-            </div>
         </div>
     );
 }

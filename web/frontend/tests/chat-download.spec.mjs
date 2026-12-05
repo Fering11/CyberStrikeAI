@@ -55,7 +55,7 @@ test('the narrow sidebar reports a failed download and can retry an empty conver
     const path = '/api/conversations/' + CONVERSATION.id;
     mockApi.fail('GET', path, '对话读取失败');
     const main = await visit(page, 'chat');
-    await main.locator('.chat-header-actions').getByRole('button', { name: label('chat.conversations', '会话') }).click();
+    await main.locator('.chat-header').getByRole('button', { name: label('chat.conversations', '会话') }).click();
     const row = page.locator('.chat-sidebar-inner:visible .chat-conv-item').filter({ hasText: CONVERSATION.title });
     const button = row.getByRole('button', { name: label('contextMenu.downloadMarkdown') });
     const summary = page.getByRole('menuitem', { name: label('contextMenu.downloadMarkdownSummary') });

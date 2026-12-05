@@ -824,6 +824,8 @@ export default function Page() {
                     hitlCount={hitlPending.length}
                     conversationId={conversationId}
                     narrow={narrow}
+                    view={view}
+                    onViewChange={changeView}
                     onToggleSidebar={() => setSidebarOpen(true)}
                     onRefresh={() => {
                         reloadActiveTasks.current?.({ silent: true, force: true });
@@ -834,32 +836,6 @@ export default function Page() {
                     }}
                 />
                 <div className="chat-panel">
-                    {(conversationId || live) && (
-                        <div className="chat-view-tabs" role="tablist" aria-label="对话视图">
-                            <div className="chat-view-tabs-inner">
-                                <button
-                                    type="button"
-                                    role="tab"
-                                    id="chat-view-tab-chat"
-                                    aria-selected={view === 'chat'}
-                                    className="chat-view-tab"
-                                    onClick={() => changeView('chat')}
-                                >
-                                    对话
-                                </button>
-                                <button
-                                    type="button"
-                                    role="tab"
-                                    id="chat-view-tab-trajectory"
-                                    aria-selected={view === 'trajectory'}
-                                    className="chat-view-tab"
-                                    onClick={() => changeView('trajectory')}
-                                >
-                                    轨迹
-                                </button>
-                            </div>
-                        </div>
-                    )}
                     <div
                         className="chat-view-body"
                         role="tabpanel"
@@ -887,70 +863,73 @@ export default function Page() {
                             />
                         )}
                     </div>
-                    {view === 'chat' && plan.running && plan.total > 0 && (
-                        <div className="chat-plan-strip">
-                            <Text size="small">{t('chat.planTasks', null, '执行计划')}</Text>
-                            <Progress
-                                percent={Math.round((Number(plan.completed || 0) / Math.max(1, Number(plan.total))) * 100)}
-                                showInfo={false}
-                                size="small"
-                                className="chat-plan-strip-bar"
-                            />
-                            <Text size="small" type="tertiary">
-                                {plan.completed}/{plan.total}
-                                {plan.activeStep ? ` · ${t('chat.planStep', { step: plan.activeStep }, `第 ${plan.activeStep} 步`)}` : ''}
-                            </Text>
-                            <Button
-                                size="small"
-                                theme="borderless"
-                                onClick={() => {
-                                    refreshPlan();
-                                    setPlanOpen(true);
-                                }}
-                            >
-                                {t('chat.planDetails', null, '详情')}
-                            </Button>
-                        </div>
-                    )}
-                    <HitlDock
-                        items={hitlPending}
-                        readOnly={!canDecideHitl}
-                        busyId={hitlBusy}
-                        onRefresh={refreshHitl}
-                        onDecide={decideHitl}
-                        onDismiss={dismissHitl}
-                    />
-                    <Composer
-                        value={draft}
-                        onChange={setDraft}
-                        onSend={submit}
-                        metrics={composerMetrics}
-                        onStop={() => stopTask()}
-                        canStop={canStop}
-                        sending={sending || backgroundRunning}
-                        checkingRun={checkingRun || projectSaving || model.waitingForChannel}
-                        canWrite={canWrite}
-                        canExecute={canExecute}
-                        mode={mode}
-                        onModeChange={value => setStoredMode(AGENT_MODES.includes(value) ? value : 'single')}
-                        projectId={conversationId ? conversation?.projectId || '' : newProjectId}
-                        onProjectChange={changeProject}
-                        onCreateProject={canCreateProject && canWrite && !projectsResource.loading
-                            ? () => setProjectFormOpen(true) : undefined}
-                        projects={projects}
-                        projectDisabled={projectsResource.loading || Boolean(conversationId && (detail.loading || !conversation || detail.error))}
-                        role={role}
-                        onRoleChange={changeRole}
-                        roles={roles}
-                        roleDisabled={!roleResolved}
-                        model={model}
-                        canReadConfig={canReadConfig}
-                        onOpenHitl={canReadHitl ? () => setHitlOpen(true) : undefined}
-                        attachments={attachments}
-                        onPickFiles={uploadFiles}
-                        onRemoveAttachment={removeAttachment}
-                        uploading={attachments.filter(item => item.uploading).length}
-                    />
+                    {/* 计划条 / 审批卡 / 输入卡 / 用量行作为一条 stack 整体参与 flex，共用同一条轴与同一个高度上限。 */}
+                    <div className="chat-composer-stack">
+                        {view === 'chat' && plan.running && plan.total > 0 && (
+                            <div className="chat-plan-strip">
+                                <Text size="small">{t('chat.planTasks', null, '执行计划')}</Text>
+                                <Progress
+                                    percent={Math.round((Number(plan.completed || 0) / Math.max(1, Number(plan.total))) * 100)}
+                                    showInfo={false}
+                                    size="small"
+                                    className="chat-plan-strip-bar"
+                                />
+                                <Text size="small" type="tertiary">
+                                    {plan.completed}/{plan.total}
+                                    {plan.activeStep ? ` · ${t('chat.planStep', { step: plan.activeStep }, `第 ${plan.activeStep} 步`)}` : ''}
+                                </Text>
+                                <Button
+                                    size="small"
+                                    theme="borderless"
+                                    onClick={() => {
+                                        refreshPlan();
+                                        setPlanOpen(true);
+                                    }}
+                                >
+                                    {t('chat.planDetails', null, '详情')}
+                                </Button>
+                            </div>
+                        )}
+                        <HitlDock
+                            items={hitlPending}
+                            readOnly={!canDecideHitl}
+                            busyId={hitlBusy}
+                            onRefresh={refreshHitl}
+                            onDecide={decideHitl}
+                            onDismiss={dismissHitl}
+                        />
+                        <Composer
+                            value={draft}
+                            onChange={setDraft}
+                            onSend={submit}
+                            metrics={composerMetrics}
+                            onStop={() => stopTask()}
+                            canStop={canStop}
+                            sending={sending || backgroundRunning}
+                            checkingRun={checkingRun || projectSaving || model.waitingForChannel}
+                            canWrite={canWrite}
+                            canExecute={canExecute}
+                            mode={mode}
+                            onModeChange={value => setStoredMode(AGENT_MODES.includes(value) ? value : 'single')}
+                            projectId={conversationId ? conversation?.projectId || '' : newProjectId}
+                            onProjectChange={changeProject}
+                            onCreateProject={canCreateProject && canWrite && !projectsResource.loading
+                                ? () => setProjectFormOpen(true) : undefined}
+                            projects={projects}
+                            projectDisabled={projectsResource.loading || Boolean(conversationId && (detail.loading || !conversation || detail.error))}
+                            role={role}
+                            onRoleChange={changeRole}
+                            roles={roles}
+                            roleDisabled={!roleResolved}
+                            model={model}
+                            canReadConfig={canReadConfig}
+                            onOpenHitl={canReadHitl ? () => setHitlOpen(true) : undefined}
+                            attachments={attachments}
+                            onPickFiles={uploadFiles}
+                            onRemoveAttachment={removeAttachment}
+                            uploading={attachments.filter(item => item.uploading).length}
+                        />
+                    </div>
                 </div>
             </section>
             {projectFormOpen && (

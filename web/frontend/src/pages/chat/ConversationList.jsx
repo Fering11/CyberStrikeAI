@@ -233,12 +233,12 @@ export default function ConversationList({
     return (
         <div className="chat-sidebar-inner">
             <div className="chat-sidebar-head">
-                <Text strong className="chat-sidebar-title">{t('chat.conversations', null, '会话')}</Text>
-                <Button icon={<IconPlus />} theme="borderless" className="chat-new-chat" onClick={onCreate} disabled={!canWrite}>
-                    {t('chat.newChat', null, '新建对话')}
-                </Button>
-            </div>
-            <div className="chat-sidebar-filters">
+                <div className="chat-sidebar-head-row">
+                    <Text strong className="chat-sidebar-title">{t('chat.conversations', null, '会话')}</Text>
+                    <Button icon={<IconPlus />} theme="borderless" className="chat-new-chat" onClick={onCreate} disabled={!canWrite}>
+                        {t('chat.newChat', null, '新建对话')}
+                    </Button>
+                </div>
                 <Input
                     prefix={<IconSearch />}
                     aria-label={t('chat.searchHistory', null, '搜索历史对话')}
@@ -247,6 +247,8 @@ export default function ConversationList({
                     onChange={onSearch}
                     showClear
                 />
+            </div>
+            <div className="chat-sidebar-filters">
                 <span id={filterProjectLabelId} hidden>{t('chat.filterByProject', null, '按项目过滤')}</span>
                 <Select
                     value={projectId}

@@ -29,26 +29,30 @@
     --semi-border-radius-large: 12px;
 }
 
+/* 深色：采用 deepseek-harness 的中性灰阶（bg-base #151517 / 输入卡 #2c2c2e / 蓝 #7aaaff），
+   替换原先的蓝灰夜色板；token 名不变，所有页面与 Semi 组件同步生效。 */
 html[data-theme="dark"], body[theme-mode="dark"] {
-    --semi-color-primary: #81a7ff;
-    --semi-color-primary-hover: #a0bdff;
+    --semi-color-primary: #7aaaff;
+    --semi-color-primary-hover: #9dbcff;
     --semi-color-primary-active: #b9ceff;
     --semi-color-primary-disabled: #34486e;
-    --semi-color-primary-light-default: #202d48;
-    --semi-color-primary-light-hover: #293954;
-    --semi-color-primary-light-active: #32486d;
-    --semi-color-focus-border: #81a7ff;
-    --semi-color-bg-0: #111620;
-    --semi-color-bg-1: #1a212e;
-    --semi-color-bg-2: #202837;
-    --semi-color-nav-bg: #161c27;
-    --semi-color-text-0: #e8edf6;
-    --semi-color-text-1: #bdc7d8;
-    --semi-color-text-2: #929fb5;
-    --semi-color-text-3: #66738b;
-    --semi-color-border: rgba(167, 184, 215, .12);
-    --semi-color-fill-0: rgba(167, 184, 215, .045);
-    --semi-color-fill-1: rgba(167, 184, 215, .085);
+    --semi-color-primary-light-default: rgba(122, 170, 255, .14);
+    --semi-color-primary-light-hover: rgba(122, 170, 255, .18);
+    --semi-color-primary-light-active: rgba(122, 170, 255, .24);
+    --semi-color-focus-border: #7aaaff;
+    --semi-color-bg-0: #151517;
+    --semi-color-bg-1: #2c2c2e;
+    --semi-color-bg-2: #353638;
+    --semi-color-nav-bg: #151517;
+    --semi-color-text-0: #f9fafb;
+    --semi-color-text-1: #cfd3d6;
+    --semi-color-text-2: #adb2b8;
+    --semi-color-text-3: #81858c;
+    --semi-color-border: rgba(255, 255, 255, .16);
+    --semi-color-fill-0: rgba(255, 255, 255, .06);
+    --semi-color-fill-1: rgba(255, 255, 255, .08);
+    --semi-color-fill-2: rgba(255, 255, 255, .16);
+    --semi-shadow-elevated: 0 1px 2px rgba(0, 0, 0, .4), 0 10px 30px rgba(0, 0, 0, .35);
 }
 
 html, body, #root { height: 100%; }
@@ -116,7 +120,7 @@ body[theme-mode="dark"] .semi-button-primary.semi-button-solid:not(.semi-button-
 .cs-user-trigger .semi-button-content { gap: 8px; }
 .cs-user-name { font-size: 12px; font-weight: 500; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cs-content { flex: 1; min-height: 0; overflow: auto; padding: 28px 28px 36px; }
-.cs-content-workspace { padding: 18px; overflow: hidden; }
+.cs-content-workspace { padding: 0; overflow: hidden; }
 .cs-page-loading { display: flex; align-items: center; justify-content: center; height: 60vh; }
 .cs-page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
 .cs-page-header-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -304,11 +308,11 @@ body[theme-mode="dark"] :is(.cs-severity-tag, .cs-stat-card)[data-severity="crit
 @media (max-width: 1200px) {
     .cs-stat-grid { --cs-stat-columns: 2 !important; }
     .cs-content { padding: 22px; }
-    .cs-content-workspace { padding: 14px; }
+    .cs-content-workspace { padding: 0; }
 }
 @media (max-width: 900px) {
     .cs-content { padding: 18px 16px 28px; }
-    .cs-content-workspace { padding: 10px; }
+    .cs-content-workspace { padding: 0; }
     .cs-header { padding-inline: 12px; }
     .cs-user-name { display: none; }
     .cs-header-crumb .semi-breadcrumb-item:not(:last-child), .cs-header-crumb .semi-breadcrumb-separator { display: none; }
