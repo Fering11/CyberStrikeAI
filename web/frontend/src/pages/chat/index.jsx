@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
-import { Button, Collapse, Progress, SideSheet, Typography } from '@douyinfe/semi-ui';
+import { Button, Progress, SideSheet, Typography } from '@douyinfe/semi-ui';
 
 import { api } from '../../lib/http';
 import { useAuth } from '../../lib/auth';
@@ -19,6 +19,7 @@ import ConversationList from './ConversationList';
 import MessageList from './MessageList';
 import TrajectoryPanel from './TrajectoryPanel';
 import Composer, { AGENT_MODES } from './Composer';
+import { buildMetricsSummary, computeHistoryMetrics, computeLiveMetrics } from './conversation-metrics';
 import HitlDock from './HitlDock';
 import PlanTasksSheet from './PlanTasksSheet';
 import { useAgentRun } from './useAgentRun';
@@ -362,7 +363,16 @@ export default function Page() {
         onPlanTool: refreshPlan,
         t
     });
-    const { live, sending, lastEvents, reset: resetRun, isStreaming } = run;
+    const { live, sending, reset: resetRun, isStreaming } = run;
+
+    // 输入框底部累计用量：当前对话主代理的轮/步/token/缓存/上下文占比（子代理不计入）。
+    const composerMetrics = useMemo(() => (
+        buildMetricsSummary(
+            computeHistoryMetrics(detail.messages),
+            computeLiveMetrics(live),
+            model.contextWindow
+        )
+    ), [detail.messages, live, model.contextWindow]);
 
     // 会话切换：清空流式状态并按需加载历史
     useEffect(() => {
@@ -902,15 +912,6 @@ export default function Page() {
                             </Button>
                         </div>
                     )}
-                    {view === 'chat' && lastEvents.length > 0 && !live && (
-                        <Collapse className="chat-events-strip">
-                            <Collapse.Panel itemKey="1" header={`${t('chat.rawEvents', null, '本轮原始事件')} · ${lastEvents.length}`}>
-                                <pre className="chat-pre">
-                                    {lastEvents.map((event, index) => `${index + 1}. ${JSON.stringify(event)}`).join('\n')}
-                                </pre>
-                            </Collapse.Panel>
-                        </Collapse>
-                    )}
                     <HitlDock
                         items={hitlPending}
                         readOnly={!canDecideHitl}
@@ -923,6 +924,7 @@ export default function Page() {
                         value={draft}
                         onChange={setDraft}
                         onSend={submit}
+                        metrics={composerMetrics}
                         onStop={() => stopTask()}
                         canStop={canStop}
                         sending={sending || backgroundRunning}

@@ -47,6 +47,11 @@ export function useModelPreferences(canReadConfig) {
         || channels.find(([id]) => id === normalizedChannel)?.[0] || '';
     const activeId = channel || aiData?.default_channel || '';
     const channelConfig = activeId ? aiData?.channels?.[activeId] : fullConfig.data?.openai;
+    const contextWindowDefaults = fullConfig.data?.context_window_defaults || {};
+    const contextWindow = Number(channelConfig?.context_window)
+        || Number(contextWindowDefaults[activeId])
+        || Number(fullConfig.data?.openai?.context_window)
+        || 0;
     const overrideBlocked = channelConfig?.reasoning?.allow_client_reasoning === false;
     const visionModel = String(fullConfig.data?.vision?.model || '').trim();
     const visionReady = Boolean(fullConfig.data?.vision?.enabled && visionModel);
@@ -63,6 +68,7 @@ export function useModelPreferences(canReadConfig) {
 
     return {
         channel, channels, setChannel, config, mode, setMode, effort, setEffort, overrideBlocked,
+        contextWindow,
         vision: {
             ready: visionReady,
             model: visionModel,

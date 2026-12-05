@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"cyberstrike-ai/internal/agent"
 	"cyberstrike-ai/internal/agentruntime"
@@ -519,7 +520,9 @@ func (r *piRun) run(ctx context.Context, message string) (*RunResult, error) {
 		return result, err
 	}
 	var text, thought, streamPrefix string
-	var modelCalls, promptTokens, completionTokens, cacheRead, cacheWrite, reasoningTokens int
+	var modelCalls, promptTokens, completionTokens, cacheRead, cacheWrite, reasoningTokens, lastInputTokens int
+	var genMs int64
+	var turnFirstDelta, turnLastDelta time.Time
 	reasonID := func() string { return fmt.Sprintf("%s-reasoning-%d", runID, iteration.Load()) }
 	emit := func(e agentruntime.Event) {
 		if options.Event != nil {
@@ -554,6 +557,8 @@ func (r *piRun) run(ctx context.Context, message string) (*RunResult, error) {
 			}
 			text = ""
 			thought = ""
+			turnFirstDelta = time.Time{}
+			turnLastDelta = time.Time{}
 			iteration.Add(1)
 		}
 		if e.Type == "turn_end" {
@@ -575,6 +580,11 @@ func (r *piRun) run(ctx context.Context, message string) (*RunResult, error) {
 				cacheRead += d.Message.Usage.CacheRead
 				cacheWrite += d.Message.Usage.CacheWrite
 				reasoningTokens += d.Message.Usage.Reasoning
+				// 最近一次模型调用的输入规模 ≈ 当前上下文占用，用于上下文窗口占比。
+				lastInputTokens = d.Message.Usage.Input + d.Message.Usage.CacheRead + d.Message.Usage.CacheWrite
+				if !turnFirstDelta.IsZero() && turnLastDelta.After(turnFirstDelta) {
+					genMs += turnLastDelta.Sub(turnFirstDelta).Milliseconds()
+				}
 			}
 		}
 
@@ -596,6 +606,12 @@ func (r *piRun) run(ctx context.Context, message string) (*RunResult, error) {
 				if streamPrefix == "" && text == "" {
 					progress("response_start", "", map[string]any{})
 				}
+				// 记录本轮「首 token → 末 token」的生成时间，用于纯生成速率（不含工具等待）。
+				now := time.Now()
+				if turnFirstDelta.IsZero() {
+					turnFirstDelta = now
+				}
+				turnLastDelta = now
 				text += data.Delta.Delta
 				progress("response_delta", data.Delta.Delta, map[string]any{"accumulated": stitchOutputSegments(streamPrefix, text)})
 			case "thinking_delta":
@@ -700,10 +716,32 @@ func (r *piRun) run(ctx context.Context, message string) (*RunResult, error) {
 		})
 	}
 	if modelCalls > 0 {
+		// 估算上下文构成（系统提示词 / 工具定义 / 对话消息）供前端悬浮面板展示。
+		// 与 Pi 运行时一致：按字符数 / 3.5 估算 token。
+		estTokens := func(s string) int {
+			n := utf8.RuneCountInString(s)
+			return (2*n + 6) / 7
+		}
+		sysTokens := estTokens(req.SystemPrompt) + estTokens(req.SystemPromptDynamic)
+		toolTokens := 0
+		if b, err := json.Marshal(req.Tools); err == nil {
+			toolTokens = estTokens(string(b))
+		}
+		msgTokens := lastInputTokens - sysTokens - toolTokens
+		if msgTokens < 0 {
+			msgTokens = 0
+		}
 		progress("agent_usage_summary", "Pi token usage summary", map[string]any{
 			"model": oa.Model, "modelCalls": modelCalls,
 			"promptTokens": promptTokens, "completionTokens": completionTokens, "totalTokens": promptTokens + completionTokens,
 			"cachedTokens": cacheRead, "cacheWriteTokens": cacheWrite, "reasoningTokens": reasoningTokens,
+			"contextTokens": lastInputTokens, "contextWindow": oa.EffectiveContextWindow(),
+			"generationMs": genMs,
+			"contextBreakdown": map[string]any{
+				"systemPromptTokens": sysTokens,
+				"toolTokens":         toolTokens,
+				"messageTokens":      msgTokens,
+			},
 		})
 	}
 	if r.child && out != nil {

@@ -92,7 +92,7 @@ const MessageRow = memo(function MessageRow({ message, canDelete, onDeleteTurn }
             <div className="chat-msg chat-msg-user" key={message.id}>
                 <div className="chat-user-stack">
                     <div className="chat-user-bubble">
-                        {hasBody ? <TurnBody text={content} blocks={blocks} events={null} /> : <Text type="tertiary">—</Text>}
+                        {hasBody ? <TurnBody text={content} blocks={blocks} /> : <Text type="tertiary">—</Text>}
                     </div>
                     {actions}
                 </div>
@@ -103,7 +103,7 @@ const MessageRow = memo(function MessageRow({ message, canDelete, onDeleteTurn }
     return (
         <div className="chat-msg chat-msg-assistant" key={message.id}>
             <div className="chat-assistant-stack">
-                {hasBody ? <TurnBody text={content} blocks={blocks} events={null} isAssistant /> : <Text type="tertiary">—</Text>}
+                {hasBody ? <TurnBody text={content} blocks={blocks} isAssistant /> : <Text type="tertiary">—</Text>}
                 {actions}
             </div>
         </div>
@@ -125,7 +125,6 @@ function LiveRow({ live }) {
                 isAssistant
                 text={live.text}
                 blocks={live.blocks}
-                events={live.events}
                 streaming={live.status === 'streaming'}
             />
             {live.error && <div className="chat-live-error">{live.error}</div>}
@@ -289,14 +288,14 @@ export default function MessageList({
                     icon={<IconArrowDown />}
                     size="small"
                     theme="solid"
+                    aria-label={t('chat.returnToLatest', null, '回到底部')}
+                    title={t('chat.returnToLatest', null, '回到底部')}
                     onClick={() => {
                         stickRef.current = true;
                         setAtBottom(true);
                         scrollToBottom(true);
                     }}
-                >
-                    {t('chat.returnToLatest', null, '回到底部')}
-                </Button>
+                />
             )}
         </div>
     );

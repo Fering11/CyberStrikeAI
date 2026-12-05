@@ -11,7 +11,6 @@ import {
     IconCrossCircleStroked,
     IconHistogram,
     IconInfoCircle,
-    IconList,
     IconTerminal,
     IconTickCircle
 } from '@douyinfe/semi-icons';
@@ -332,30 +331,11 @@ function UsageSummaryBlock({ data }) {
     );
 }
 
-function EventLog({ events }) {
-    const [open, setOpen] = useState(false);
-    if (!events || !events.length) return null;
-    return (
-        <ProcessRow
-            icon={<IconList size="small" />}
-            label="原始事件"
-            suffix={`${events.length} 条`}
-            open={open}
-            onToggle={() => setOpen(value => !value)}
-        >
-            <pre className="chat-pre">
-                {events.map((event, index) => `${index + 1}. ${JSON.stringify(event)}`).join('\n')}
-            </pre>
-        </ProcessRow>
-    );
-}
-
 // 过程行数组在流式归约中是原地追加的，若在这里 memo，工具状态更新可能被跳过；
 // 历史上由 MessageRow 的 memo 控制重渲染成本，这里保持普通组件即可。
 function TurnBody({
     text,
     blocks,
-    events,
     streaming = false,
     isAssistant = false
 }) {
@@ -363,7 +343,7 @@ function TurnBody({
     const list = Array.isArray(blocks) ? blocks : [];
     const body = text || '';
     const rowCount = list.filter(block => block.kind !== 'iteration').length;
-    const hasProcess = rowCount > 0 || Boolean(events && events.length);
+    const hasProcess = rowCount > 0;
     let toolIndex = 0;
     const toolCount = list.filter(block => block.kind === 'tool').length;
 
@@ -396,7 +376,6 @@ function TurnBody({
             {hasProcess && (
                 <ProcessGroup count={rowCount} running={streaming}>
                     {rows}
-                    <EventLog events={events} />
                 </ProcessGroup>
             )}
             {body.trim() ? (
