@@ -32,6 +32,30 @@ export function truncateText(value, limit = MAX_BLOCK_TEXT) {
     return `${text.slice(0, limit)}\n…（已截断，共 ${text.length} 字符）`;
 }
 
+/** 单行预览：取首个非空且非围栏标记的行，去掉 Markdown 记号后截断。 */
+export function firstLinePreview(value, limit = 160) {
+    const lines = str(value).replace(/\r/g, '').split('\n');
+    const line = lines.find(item => {
+        const text = item.trim();
+        return text && text !== '```';
+    });
+    if (!line) return '';
+    return line.replace(/\*\*/g, '').replace(/^#+\s*/, '').replace(/^[-*>]\s*/, '').trim().slice(0, limit);
+}
+
+/** 工具参数单行摘要：取前两个标量键值，供轨迹与过程行复用。 */
+export function summarizeArguments(args, limit = 120) {
+    if (args === undefined || args === null || args === '') return '';
+    if (typeof args !== 'object') return str(args).replace(/\s+/g, ' ').slice(0, limit);
+    const parts = [];
+    for (const [key, value] of Object.entries(args)) {
+        if (value === null || typeof value === 'object') continue;
+        parts.push(`${key}=${String(value)}`);
+        if (parts.length >= 2) break;
+    }
+    return parts.join(' ').slice(0, limit);
+}
+
 export function prettyJson(value, limit = 6000) {
     if (value === undefined || value === null) return '';
     try {

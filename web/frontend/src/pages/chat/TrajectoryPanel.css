@@ -1,0 +1,288 @@
+/* 轨迹标签：粘性轮次栏 + 记录卡 + 时间列，视觉参考 deepseek-harness ui-trajectory。 */
+
+.trajectory {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.trajectory-toolbar {
+    flex: none;
+    padding: 8px var(--chat-content-inset) 6px;
+}
+.trajectory-toolbar-inner {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    width: 100%;
+    max-width: var(--chat-content-width);
+    margin: 0 auto;
+}
+.trajectory-search { width: 220px; max-width: 100%; }
+.trajectory-count {
+    margin-inline-start: auto;
+    font-size: 12px;
+    color: var(--semi-color-text-2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.trajectory-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 var(--chat-content-inset) 28px;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+}
+
+.trajectory-turn {
+    max-width: var(--chat-content-width);
+    margin: 0 auto;
+}
+.trajectory-turn + .trajectory-turn { margin-top: 18px; }
+
+.trajectory-turn-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 44px;
+    padding: 0 12px;
+    background: var(--semi-color-bg-0);
+}
+.trajectory-turn-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--semi-color-text-1);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+.trajectory-chevron {
+    flex: none;
+    color: var(--semi-color-text-2);
+    transform: rotate(0deg);
+    transition: transform .12s ease;
+}
+.trajectory-turn-toggle[aria-expanded="false"] .trajectory-chevron { transform: rotate(-90deg); }
+.trajectory-turn-label { flex: none; font-size: 13px; font-weight: 500; }
+.trajectory-turn-prompt {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--semi-color-text-2);
+}
+.trajectory-running {
+    flex: none;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: var(--semi-color-primary-light-default);
+    color: var(--semi-color-primary);
+    font-size: 11px;
+    line-height: 18px;
+}
+.trajectory-columns {
+    flex: none;
+    display: grid;
+    grid-template-columns: 74px 66px 78px;
+    gap: 10px;
+    width: 238px;
+    font-size: 11px;
+    color: var(--semi-color-text-2);
+}
+
+.trajectory-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 4px;
+}
+.trajectory-row {
+    display: grid;
+    grid-template-columns: 36px 56px minmax(80px, 26%) minmax(0, 1fr) 74px 66px 78px;
+    align-items: center;
+    gap: 10px;
+    box-sizing: border-box;
+    position: relative;
+    height: 38px;
+    min-width: 0;
+    padding: 0 12px;
+    border: 0.5px solid var(--semi-color-border);
+    border-radius: 8px;
+    background: var(--semi-color-bg-2);
+    cursor: pointer;
+    transition: border-color .12s ease, background-color .12s ease;
+}
+.trajectory-row:hover {
+    border-color: var(--semi-color-primary-light-active);
+    background: var(--semi-color-bg-1);
+}
+.trajectory-row:focus-visible {
+    outline: 2px solid var(--semi-color-primary);
+    outline-offset: 1px;
+}
+.trajectory-row[data-selected] {
+    border-color: transparent;
+    box-shadow: inset 0 0 0 2px var(--semi-color-primary);
+}
+
+.trajectory-index {
+    font-size: 11px;
+    color: var(--semi-color-text-2);
+    font-variant-numeric: tabular-nums;
+}
+.trajectory-tag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    height: 20px;
+    max-width: 100%;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: var(--semi-color-fill-0);
+    color: var(--semi-color-text-1);
+    font-size: 11px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+.trajectory-row[data-kind="user"] .trajectory-tag,
+.trajectory-detail .trajectory-tag[data-kind="user"] {
+    background: var(--semi-color-success-light-default);
+    color: var(--semi-color-success);
+}
+.trajectory-row[data-kind="message"] .trajectory-tag,
+.trajectory-detail .trajectory-tag[data-kind="message"] {
+    background: var(--semi-color-primary-light-default);
+    color: var(--semi-color-primary);
+}
+.trajectory-row[data-kind="tool"] .trajectory-tag,
+.trajectory-detail .trajectory-tag[data-kind="tool"] {
+    background: var(--semi-color-warning-light-default);
+    color: var(--semi-color-warning);
+}
+.trajectory-row[data-status="running"] .trajectory-tag {
+    background: var(--semi-color-primary-light-default);
+    color: var(--semi-color-primary);
+}
+.trajectory-row[data-status="failed"] .trajectory-tag,
+.trajectory-row[data-status="danger"] .trajectory-tag {
+    background: var(--semi-color-danger-light-default);
+    color: var(--semi-color-danger);
+}
+.trajectory-row[data-status="warning"] .trajectory-tag {
+    background: var(--semi-color-warning-light-default);
+    color: var(--semi-color-warning);
+}
+
+.trajectory-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    color: var(--semi-color-text-0);
+}
+.trajectory-preview {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--semi-color-text-2);
+}
+.trajectory-cell {
+    font-size: 12px;
+    color: var(--semi-color-text-2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.trajectory-tokens { text-align: right; }
+
+/* 状态不只靠标签底色传达：为读屏与自动化保留文本。 */
+.trajectory-status-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+.trajectory-loading { display: flex; justify-content: center; padding: 32px 0; }
+.trajectory-empty { display: flex; align-items: center; justify-content: center; padding: 48px 0; }
+
+/* 检查器 */
+.trajectory-detail-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 14px;
+    font-size: 14px;
+}
+.trajectory-meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 16px;
+    margin: 0 0 16px;
+    padding: 12px;
+    border-radius: 8px;
+    background: var(--semi-color-fill-0);
+}
+.trajectory-meta div { display: flex; gap: 8px; min-width: 0; font-size: 12px; }
+.trajectory-meta dt { flex: none; color: var(--semi-color-text-2); }
+.trajectory-meta dd {
+    margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--semi-color-text-0);
+}
+.trajectory-section { margin-top: 16px; }
+.trajectory-section h4 {
+    margin: 0 0 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--semi-color-text-2);
+}
+.trajectory-section-empty { font-size: 12px; color: var(--semi-color-text-2); }
+.trajectory-deferred { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.trajectory-deferred-error { font-size: 12px; color: var(--semi-color-danger); }
+
+@container chat-workspace (max-width: 760px) {
+    .trajectory-row {
+        grid-template-columns: 30px 52px minmax(0, 1fr) 68px;
+        height: 36px;
+        padding: 0 10px;
+        gap: 8px;
+    }
+    .trajectory-preview,
+    .trajectory-duration,
+    .trajectory-tokens { display: none; }
+    .trajectory-columns { grid-template-columns: 68px; width: 68px; }
+    .trajectory-columns span:nth-child(n+2) { display: none; }
+    .trajectory-turn-head { padding: 0 10px; }
+    .trajectory-search { width: 100%; }
+    .trajectory-count { margin-inline-start: 0; }
+    .trajectory-meta { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .trajectory-row,
+    .trajectory-chevron { transition: none; }
+}

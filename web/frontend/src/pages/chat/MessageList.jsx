@@ -1,7 +1,7 @@
-/** 消息区：运行中跟随输出，结束后定位到最终总结的开头。 */
+/** 消息区：运行中跟随输出，结束后定位到最终回复的开头。 */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Avatar, Button, Empty, Spin, Tag, Tooltip, Typography } from '@douyinfe/semi-ui';
-import { IconArrowDown, IconComment, IconDelete, IconRefresh, IconUser } from '@douyinfe/semi-icons';
+import { Button, Empty, Spin, Tooltip, Typography } from '@douyinfe/semi-ui';
+import { IconArrowDown, IconComment, IconDelete, IconRefresh } from '@douyinfe/semi-icons';
 import { CopyButton, ErrorBanner } from '../../components/ui';
 import { useT } from '../../lib/i18n';
 import { formatDateTime } from '../../lib/format';
@@ -67,67 +67,72 @@ const MessageRow = memo(function MessageRow({ message, canDelete, onDeleteTurn }
         );
     }
 
-    return (
-        <div className={`chat-msg ${isUser ? 'chat-msg-user' : 'chat-msg-assistant'}`} key={message.id}>
-            <Avatar size="small" color={isUser ? 'grey' : 'blue'} className="chat-avatar" aria-hidden="true">
-                {isUser ? <IconUser /> : 'AI'}
-            </Avatar>
-            <div className="chat-bubble">
-                <div className="chat-bubble-head">
-                    <span className="chat-bubble-role">{isUser ? t('chat.you', null, '我') : t('chat.assistant', null, '助手')}</span>
-                    {time && <span className="chat-bubble-time">{time}</span>}
-                    <span className="chat-bubble-actions">
-                        {!isUser && content && <CopyButton text={content} size="small" />}
-                        {canDelete && isUser && message.id && (
-                            <Tooltip content={t('chat.deleteTurnTitle', null, '删除本轮')}>
-                                <Button
-                                    size="small"
-                                    theme="borderless"
-                                    type="danger"
-                                    icon={<IconDelete />}
-                                    aria-label={t('chat.deleteTurnTitle', null, '删除本轮')}
-                                    onClick={() => onDeleteTurn(message)}
-                                />
-                            </Tooltip>
-                        )}
-                    </span>
+    const hasBody = Boolean(content) || blocks.length > 0;
+    const actions = (
+        <div className="chat-msg-actions">
+            {time && <span className="chat-msg-time">{time}</span>}
+            {content && <CopyButton text={content} size="small" />}
+            {canDelete && isUser && message.id && (
+                <Tooltip content={t('chat.deleteTurnTitle', null, '删除本轮')}>
+                    <Button
+                        size="small"
+                        theme="borderless"
+                        type="danger"
+                        icon={<IconDelete />}
+                        aria-label={t('chat.deleteTurnTitle', null, '删除本轮')}
+                        onClick={() => onDeleteTurn(message)}
+                    />
+                </Tooltip>
+            )}
+        </div>
+    );
+
+    if (isUser) {
+        return (
+            <div className="chat-msg chat-msg-user" key={message.id}>
+                <div className="chat-user-stack">
+                    <div className="chat-user-bubble">
+                        {hasBody ? <TurnBody text={content} blocks={blocks} events={null} /> : <Text type="tertiary">—</Text>}
+                    </div>
+                    {actions}
                 </div>
-                {content || blocks.length > 0
-                    ? <TurnBody text={content} blocks={blocks} events={null} isAssistant={!isUser} />
-                    : <Text type="tertiary">—</Text>}
+            </div>
+        );
+    }
+
+    return (
+        <div className="chat-msg chat-msg-assistant" key={message.id}>
+            <div className="chat-assistant-stack">
+                {hasBody ? <TurnBody text={content} blocks={blocks} events={null} isAssistant /> : <Text type="tertiary">—</Text>}
+                {actions}
             </div>
         </div>
     );
 });
 
 function LiveRow({ live }) {
-    const t = useT();
     const meta = LIVE_STATUS_META[live.status] || LIVE_STATUS_META.streaming;
     const elapsed = useElapsed(live.startedAt, live.endedAt, live.status === 'streaming');
     return (
         <div className="chat-msg chat-msg-assistant chat-msg-live">
-            <Avatar size="small" color="blue" className="chat-avatar">AI</Avatar>
-            <div className="chat-bubble">
-                <div className="chat-bubble-head">
-                    <span className="chat-bubble-role">{t('chat.assistant', null, '助手')}</span>
-                    <Tag size="small" color={meta.color} shape="circle">{meta.label}</Tag>
-                    {elapsed && <span className="chat-bubble-time">{elapsed}</span>}
-                    {live.statusText && <span className="chat-live-status">{live.statusText}</span>}
-                </div>
-                <TurnBody
-                    isAssistant
-                    text={live.text}
-                    blocks={live.blocks}
-                    events={live.events}
-                    streaming={live.status === 'streaming'}
-                    openReasoning={live.status === 'streaming'}
-                />
-                {live.error && <div className="chat-live-error">{live.error}</div>}
-                {live.notice && <div className="chat-live-notice">{live.notice}</div>}
-                {live.finalizable === false && (
-                    <div className="chat-live-notice">本轮回复未通过最终化校验，内容可能不完整。</div>
-                )}
+            <div className="chat-live-head" data-status={live.status}>
+                <span className="chat-live-dot" aria-hidden="true" />
+                <span className="chat-live-label">{meta.label}</span>
+                {elapsed && <span className="chat-live-elapsed">{elapsed}</span>}
+                {live.statusText && <span className="chat-live-status">{live.statusText}</span>}
             </div>
+            <TurnBody
+                isAssistant
+                text={live.text}
+                blocks={live.blocks}
+                events={live.events}
+                streaming={live.status === 'streaming'}
+            />
+            {live.error && <div className="chat-live-error">{live.error}</div>}
+            {live.notice && <div className="chat-live-notice">{live.notice}</div>}
+            {live.finalizable === false && (
+                <div className="chat-live-notice">本轮回复未通过最终化校验，内容可能不完整。</div>
+            )}
         </div>
     );
 }
@@ -145,7 +150,7 @@ export default function MessageList({
     const t = useT();
     const scrollRef = useRef(null);
     const stickRef = useRef(true);
-    const positionedSummaryRef = useRef('');
+    const positionedReplyRef = useRef('');
     const [atBottom, setAtBottom] = useState(true);
     const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_MESSAGES);
 
@@ -158,10 +163,9 @@ export default function MessageList({
     const lastMessage = list[list.length - 1];
     const lastContentSig = textFingerprint(lastMessage?.content);
     const historySignature = `${list.length}:${lastMessage?.id || ''}:${lastContentSig}:${lastMessage?.processDetails?.length || 0}`;
-    const summaryKey = live
+    const replyKey = live
         ? (live.status !== 'streaming' && live.text.trim() ? `live:${conversationId}:${live.messageId || live.id}:${textFingerprint(live.text)}` : '')
-        : (!loading && lastMessage?.role === 'assistant' && String(lastMessage.content || '').trim() ? `history:${conversationId}:${lastMessage.id}:${lastContentSig}` : '');
-    const signature = useMemo(() => {
+        : (!loading && lastMessage?.role === 'assistant' && String(lastMessage.content || '').trim() ? `history:${conversationId}:${lastMessage.id}:${lastContentSig}` : '');    const signature = useMemo(() => {
         if (!live) return historySignature;
         const blockSig = live.blocks.map(block => `${block.kind}:${block.id}:${block.text ? block.text.length : 0}:${block.status || ''}`).join('|');
         return `${historySignature}#${live.id}#${live.status}#${live.text.length}#${blockSig}`;
@@ -177,14 +181,21 @@ export default function MessageList({
         const el = scrollRef.current;
         if (!el) return;
         const rows = el.querySelectorAll('.chat-msg');
-        const summary = rows[rows.length - 1]?.querySelector('[data-chat-summary]');
-        if (!summary) {
+        const reply = rows[rows.length - 1]?.querySelector('[data-chat-reply]');
+        if (!reply) {
             scrollToBottom(smooth);
             return;
         }
-        // Use the summary's start, so long reports open at their heading rather
-        // than at their last paragraph. Only scroll the message pane.
-        const top = summary.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 12;
+        const elRect = el.getBoundingClientRect();
+        const replyRect = reply.getBoundingClientRect();
+        // A short reply keeps its turn readable: land at the bottom so the input,
+        // process rows and answer stay together. A long report opens at its
+        // heading instead of at its last paragraph.
+        if (replyRect.height + 96 < el.clientHeight) {
+            scrollToBottom(smooth);
+            return;
+        }
+        const top = replyRect.top - elRect.top + el.scrollTop - 12;
         el.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' });
     }, [scrollToBottom]);
 
@@ -199,7 +210,7 @@ export default function MessageList({
 
     useEffect(() => {
         stickRef.current = true;
-        positionedSummaryRef.current = '';
+        positionedReplyRef.current = '';
         setAtBottom(true);
         setVisibleCount(INITIAL_VISIBLE_MESSAGES);
         const timer = setTimeout(() => scrollToLatest(false), 30);
@@ -212,17 +223,17 @@ export default function MessageList({
 
     useEffect(() => {
         if (loading) return;
-        const newlyCompleted = summaryKey && positionedSummaryRef.current !== summaryKey;
-        if (newlyCompleted) positionedSummaryRef.current = summaryKey;
+        const newlyCompleted = replyKey && positionedReplyRef.current !== replyKey;
+        if (newlyCompleted) positionedReplyRef.current = replyKey;
         if (newlyCompleted || stickRef.current) scrollToLatest(false);
-    }, [signature, summaryKey, loading, scrollToLatest]);
+    }, [signature, replyKey, loading, scrollToLatest]);
 
     const hasContent = Boolean(conversationId || live || list.length);
 
     if (!hasContent) {
         return (
             <div className="chat-message-wrap">
-                <div className="chat-messages" ref={scrollRef}>
+                <div className="chat-messages chat-scroll" ref={scrollRef}>
                     <ChatWelcome />
                 </div>
             </div>
@@ -231,7 +242,7 @@ export default function MessageList({
 
     return (
         <div className="chat-message-wrap">
-            <div className="chat-messages" ref={scrollRef} onScroll={handleScroll}>
+            <div className="chat-messages chat-scroll" ref={scrollRef} onScroll={handleScroll}>
                 <ErrorBanner error={error} onRetry={onRetry} />
                 {loading && (
                     <div className="chat-loading"><Spin size="middle" /></div>

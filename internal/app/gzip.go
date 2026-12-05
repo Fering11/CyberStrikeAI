@@ -187,7 +187,7 @@ func (w *gzipResponseWriter) close() {
 }
 
 // staticCacheControlMiddleware 为带内容哈希的 Vite 前端构建产物设置长期不可变缓存，
-// 对语言包设置适度缓存，对 index.html 等入口文件保持 no-cache。
+// 对语言包设置适度缓存，对入口文件使用 no-cache 协商缓存（每次校验、命中即 304）。
 func staticCacheControlMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		path := c.Request.URL.Path
@@ -197,6 +197,9 @@ func staticCacheControlMiddleware() gin.HandlerFunc {
 		case strings.HasPrefix(path, "/static/i18n/"):
 			c.Header("Cache-Control", "public, max-age=3600")
 		case path == "/static/app/" || path == "/static/app/index.html":
+			// 入口 HTML 只引用带哈希的产物：no-cache 让浏览器每次用 If-Modified-Since
+			// 协商（文件未变时返回 304，几乎零成本），文件一变立即拿到新引用，
+			// 兼顾升级即时生效与重复访问速度。
 			c.Header("Cache-Control", "no-cache")
 		}
 		c.Next()

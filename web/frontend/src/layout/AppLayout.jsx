@@ -401,6 +401,8 @@ export default function AppLayout() {
                             {parentTitle && <Breadcrumb.Item>{parentTitle}</Breadcrumb.Item>}
                             <Breadcrumb.Item>{title}</Breadcrumb.Item>
                         </Breadcrumb>
+                        {/* 页面级顶栏插槽：对话页把运行中任务挂到这里，避免占用消息区。 */}
+                        <div id="cs-header-tasks" className="cs-header-tasks" />
                     </div>
                     <Space className="cs-header-actions" spacing={4}>
                         <NotificationsBell navigate={navigate} />

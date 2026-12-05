@@ -1,6 +1,20 @@
-/** 单轮输出：执行过程与事件在前，助手最终正文在末尾独立展示。 */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Collapse, Spin, Tag, Typography } from '@douyinfe/semi-ui';
+/**
+ * 单轮消息体：执行过程以紧凑单行折叠呈现，助手正文以全宽 Markdown 直接展示。
+ * 结构参考 deepseek-harness：过程组头 → 24px 过程行 → 全宽回复，不再使用气泡与卡片。
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Spin, Typography } from '@douyinfe/semi-ui';
+import {
+    IconAlertTriangle,
+    IconBulb,
+    IconChevronDown,
+    IconCrossCircleStroked,
+    IconHistogram,
+    IconInfoCircle,
+    IconList,
+    IconTerminal,
+    IconTickCircle
+} from '@douyinfe/semi-icons';
 import { MarkdownView, JsonViewer } from '../../components/ui';
 import { api, errorMessage } from '../../lib/http';
 import { formatNumber } from '../../lib/format';
@@ -8,26 +22,93 @@ import { useI18n } from '../../lib/i18n';
 import {
     extractProcessDetailArgs,
     extractProcessDetailResult,
+    firstLinePreview,
     prettyJson,
+    summarizeArguments,
     truncateText
 } from './stream';
 
 const { Text } = Typography;
 
-const STATUS_TAG = {
-    running: { color: 'blue', label: '执行中' },
-    success: { color: 'green', label: '完成' },
-    failed: { color: 'red', label: '失败' },
-    cancelled: { color: 'grey', label: '已取消' },
-    blocked: { color: 'orange', label: '已拦截' }
+const TOOL_STATUS = {
+    running: { label: '执行中', status: 'running' },
+    success: { label: '完成', status: 'success' },
+    failed: { label: '失败', status: 'failed' },
+    cancelled: { label: '已取消', status: 'cancelled' },
+    blocked: { label: '已拦截', status: 'blocked' }
 };
 
-function isPanelActive(activeKey) {
-    return Array.isArray(activeKey) ? activeKey.includes('1') : activeKey === '1';
+const NOTE_ICON = {
+    info: <IconInfoCircle size="small" />,
+    success: <IconTickCircle size="small" />,
+    warning: <IconAlertTriangle size="small" />,
+    danger: <IconCrossCircleStroked size="small" />
+};
+
+function stripTitleDecorations(title) {
+    return String(title || '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
 }
 
-function ReasoningBlock({ block, defaultOpen }) {
-    const [open, setOpen] = useState(Boolean(defaultOpen));
+/** 单行过程行：16px 图标 + 13px 标签 + 省略号摘要 + 右侧状态与箭头。 */
+function ProcessRow({
+    icon,
+    label,
+    preview,
+    suffix,
+    status,
+    expandable = true,
+    open = false,
+    onToggle,
+    rowClassName = '',
+    labelClassName = '',
+    children
+}) {
+    const content = (
+        <>
+            <span className="chat-flow-leading" aria-hidden="true">{icon}</span>
+            <span className={`chat-flow-label ${labelClassName}`.trim()}>{label}</span>
+            {preview && !open && <span className="chat-flow-preview">{preview}</span>}
+            {suffix && <span className="chat-flow-suffix">{suffix}</span>}
+            {status && <span className="chat-flow-status" data-status={status.status}>{status.label}</span>}
+            {expandable && <IconChevronDown className="chat-flow-chevron" aria-hidden="true" />}
+        </>
+    );
+    return (
+        <div className={`chat-flow-row ${rowClassName}`.trim()} data-open={open ? '' : undefined}>
+            {expandable ? (
+                <button type="button" className="chat-flow-row-head" aria-expanded={open} onClick={onToggle}>
+                    {content}
+                </button>
+            ) : (
+                <div className="chat-flow-row-head">{content}</div>
+            )}
+            {expandable && open && <div className="chat-flow-body">{children}</div>}
+        </div>
+    );
+}
+
+/** 执行过程组：组头显示运行状态与条目数，默认展开。 */
+function ProcessGroup({ count, running, children }) {
+    const [open, setOpen] = useState(true);
+    return (
+        <section className="chat-process" data-open={open ? '' : undefined} data-chat-process>
+            <button
+                type="button"
+                className="chat-process-head"
+                aria-expanded={open}
+                onClick={() => setOpen(value => !value)}
+            >
+                <span className="chat-process-head-label">{running ? '正在执行' : '执行过程'}</span>
+                <span className="chat-process-head-count">{count} 项</span>
+                <IconChevronDown className="chat-flow-chevron" aria-hidden="true" />
+            </button>
+            {open && <div className="chat-process-list">{children}</div>}
+        </section>
+    );
+}
+
+function ReasoningBlock({ block }) {
+    const [open, setOpen] = useState(false);
     const [loadedText, setLoadedText] = useState('');
     const [loading, setLoading] = useState(false);
     const [loadError, setLoadError] = useState('');
@@ -68,28 +149,30 @@ function ReasoningBlock({ block, defaultOpen }) {
     }, [open, needsFetch, loading, loadError, fetchDetail]);
 
     const displayText = useMemo(() => (open && effectiveText ? truncateText(effectiveText) : ''), [open, effectiveText]);
+    const preview = useMemo(() => firstLinePreview(effectiveText), [effectiveText]);
 
     if (!effectiveText.trim() && !block.payloadDeferred) return null;
-    const title = block.label === 'reasoning_chain' ? '🔗 推理过程' : '🤔 思考过程';
+    const label = block.label === 'reasoning_chain' ? '推理过程' : '思考过程';
     return (
-        <Collapse
-            className="chat-block-collapse"
-            activeKey={open ? ['1'] : []}
-            onChange={activeKey => setOpen(isPanelActive(activeKey))}
+        <ProcessRow
+            icon={<IconBulb size="small" />}
+            label={`${label} · ${textLength} 字符`}
+            labelClassName="chat-block-title"
+            preview={preview}
+            open={open}
+            onToggle={() => setOpen(value => !value)}
         >
-            <Collapse.Panel itemKey="1" header={<span className="chat-block-title">{title} · {textLength} 字符</span>}>
-                {open && loading && (
-                    <div className="chat-tool-loading"><Spin size="small" /><span>正在加载思考过程…</span></div>
-                )}
-                {open && loadError && (
-                    <div className="chat-tool-error">
-                        <span>{loadError}</span>
-                        <button type="button" className="chat-link-btn" onClick={() => void fetchDetail()}>重试</button>
-                    </div>
-                )}
-                {open && displayText && <pre className="chat-pre">{displayText}</pre>}
-            </Collapse.Panel>
-        </Collapse>
+            {loading && (
+                <div className="chat-flow-loading"><Spin size="small" /><span>正在加载思考过程…</span></div>
+            )}
+            {loadError && (
+                <div className="chat-flow-error">
+                    <span>{loadError}</span>
+                    <button type="button" className="chat-link-btn" onClick={() => void fetchDetail()}>重试</button>
+                </div>
+            )}
+            {displayText && <pre className="chat-pre">{displayText}</pre>}
+        </ProcessRow>
     );
 }
 
@@ -102,7 +185,7 @@ function ToolBlock({ block, index, total }) {
     const [loadError, setLoadError] = useState('');
     const abortRef = useRef(null);
 
-    const meta = STATUS_TAG[block.status] || STATUS_TAG.running;
+    const status = TOOL_STATUS[block.status] || TOOL_STATUS.running;
     const effectiveArgs = loadedArgs !== undefined ? loadedArgs : block.args;
     const effectiveResult = loadedResult !== undefined ? loadedResult : (block.result || '');
     const needArgs = Boolean(block.argsDeferred && block.callDetailId && loadedArgs === undefined);
@@ -154,52 +237,44 @@ function ToolBlock({ block, index, total }) {
 
     const argsText = useMemo(() => (open ? prettyJson(effectiveArgs) : ''), [open, effectiveArgs]);
     const resultText = open ? effectiveResult : '';
-
     const name = block.toolName || t('chat.unknownTool', null, '未知工具');
-    const header = (
-        <span className="chat-tool-head">
-            <span className="chat-tool-name">
-                {block.agentName ? `${block.agentName} · ` : ''}
-                {t('chat.callTool', { name, index, total }, `调用工具: ${name} (${index}/${total})`)}
-            </span>
-            <Tag size="small" color={meta.color} shape="circle">{meta.label}</Tag>
-        </span>
-    );
-    if (!hasBody) {
-        return <div className="chat-tool"><div className="chat-tool-head-row">{header}</div></div>;
-    }
+    const label = `${block.agentName ? `${block.agentName} · ` : ''}${name} (${index}/${total})`;
+    const preview = summarizeArguments(effectiveArgs);
+
     return (
-        <div className="chat-tool">
-            <Collapse
-                className="chat-block-collapse"
-                activeKey={open ? ['1'] : []}
-                onChange={activeKey => setOpen(isPanelActive(activeKey))}
-            >
-                <Collapse.Panel itemKey="1" header={header}>
-                    {open && loading && (
-                        <div className="chat-tool-loading"><Spin size="small" /><span>正在加载工具详情…</span></div>
-                    )}
-                    {open && loadError && (
-                        <div className="chat-tool-error">
-                            <span>{loadError}</span>
-                            <button type="button" className="chat-link-btn" onClick={() => void fetchDeferredDetails()}>重试</button>
-                        </div>
-                    )}
-                    {open && argsText && (
-                        <>
-                            <Text type="tertiary" size="small">参数</Text>
-                            <pre className="chat-pre">{argsText}</pre>
-                        </>
-                    )}
-                    {open && resultText && (
-                        <>
-                            <Text type="tertiary" size="small">结果</Text>
-                            <pre className="chat-pre">{resultText}</pre>
-                        </>
-                    )}
-                </Collapse.Panel>
-            </Collapse>
-        </div>
+        <ProcessRow
+            icon={<IconTerminal size="small" />}
+            label={label}
+            labelClassName="chat-tool-name"
+            preview={preview}
+            status={status}
+            expandable={hasBody}
+            open={open}
+            onToggle={() => setOpen(value => !value)}
+            rowClassName="chat-tool"
+        >
+            {loading && (
+                <div className="chat-flow-loading"><Spin size="small" /><span>正在加载工具详情…</span></div>
+            )}
+            {loadError && (
+                <div className="chat-flow-error">
+                    <span>{loadError}</span>
+                    <button type="button" className="chat-link-btn" onClick={() => void fetchDeferredDetails()}>重试</button>
+                </div>
+            )}
+            {argsText && (
+                <>
+                    <Text type="tertiary" size="small">参数</Text>
+                    <pre className="chat-pre">{argsText}</pre>
+                </>
+            )}
+            {resultText && (
+                <>
+                    <Text type="tertiary" size="small">结果</Text>
+                    <pre className="chat-pre">{resultText}</pre>
+                </>
+            )}
+        </ProcessRow>
     );
 }
 
@@ -209,7 +284,8 @@ function NoteBlock({ block }) {
     return (
         <div className={`chat-note chat-note-${tone}`}>
             <div className="chat-note-head">
-                <span className="chat-note-title">{block.title}</span>
+                <span className="chat-note-icon" aria-hidden="true">{NOTE_ICON[tone] || NOTE_ICON.info}</span>
+                <span className="chat-note-title">{stripTitleDecorations(block.title)}</span>
                 {block.data && (
                     <button type="button" className="chat-link-btn" onClick={() => setOpen(!open)}>
                         {open ? '收起 JSON' : '查看 JSON'}
@@ -245,74 +321,97 @@ function UsageSummaryBlock({ data }) {
         t('chat.piUsageSummaryTitle'),
         Number.isFinite(total) && total > 0 ? number(total) : ''
     ].filter(Boolean).join(' · ');
-    return <NoteBlock block={{ title, message, data }} />;
-}
-
-function EventLog({ events }) {
-    if (!events || !events.length) return null;
     return (
-        <Collapse className="chat-block-collapse chat-event-log">
-            <Collapse.Panel itemKey="1" header={<span className="chat-block-title">🧾 原始事件 · {events.length} 条</span>}>
-                <pre className="chat-pre">
-                    {events.map((event, index) => `${index + 1}. ${JSON.stringify(event)}`).join('\n')}
-                </pre>
-            </Collapse.Panel>
-        </Collapse>
+        <div className="chat-note chat-note-usage">
+            <div className="chat-note-head">
+                <span className="chat-note-icon" aria-hidden="true"><IconHistogram size="small" /></span>
+                <span className="chat-note-title">{title}</span>
+            </div>
+            <div className="chat-note-body">{message}</div>
+        </div>
     );
 }
 
-const TurnBody = memo(function TurnBody({
+function EventLog({ events }) {
+    const [open, setOpen] = useState(false);
+    if (!events || !events.length) return null;
+    return (
+        <ProcessRow
+            icon={<IconList size="small" />}
+            label="原始事件"
+            suffix={`${events.length} 条`}
+            open={open}
+            onToggle={() => setOpen(value => !value)}
+        >
+            <pre className="chat-pre">
+                {events.map((event, index) => `${index + 1}. ${JSON.stringify(event)}`).join('\n')}
+            </pre>
+        </ProcessRow>
+    );
+}
+
+// 过程行数组在流式归约中是原地追加的，若在这里 memo，工具状态更新可能被跳过；
+// 历史上由 MessageRow 的 memo 控制重渲染成本，这里保持普通组件即可。
+function TurnBody({
     text,
     blocks,
     events,
     streaming = false,
-    openReasoning = false,
     isAssistant = false
 }) {
     const { t } = useI18n();
     const list = Array.isArray(blocks) ? blocks : [];
     const body = text || '';
-    const toolCount = list.filter(block => block.kind === 'tool').length;
+    const rowCount = list.filter(block => block.kind !== 'iteration').length;
+    const hasProcess = rowCount > 0 || Boolean(events && events.length);
     let toolIndex = 0;
+    const toolCount = list.filter(block => block.kind === 'tool').length;
+
+    const rows = list.map(block => {
+        if (block.kind === 'reasoning') {
+            return <ReasoningBlock key={block.id} block={block} />;
+        }
+        if (block.kind === 'tool') {
+            toolIndex += 1;
+            return <ToolBlock key={block.id} block={block} index={toolIndex} total={toolCount} />;
+        }
+        if (block.kind === 'iteration') {
+            return (
+                <div className="chat-flow-divider" key={block.id}>
+                    <span className="chat-flow-divider-label">{block.title}</span>
+                </div>
+            );
+        }
+        if (block.kind === 'note') {
+            return <NoteBlock key={block.id} block={block} />;
+        }
+        if (block.kind === 'usage') {
+            return <UsageSummaryBlock key={block.id} data={block.data} />;
+        }
+        return null;
+    });
+
     return (
         <div className="chat-turn-body">
-            {list.map(block => {
-                if (block.kind === 'reasoning') {
-                    return <ReasoningBlock key={block.id} block={block} defaultOpen={openReasoning} />;
-                }
-                if (block.kind === 'tool') {
-                    toolIndex += 1;
-                    return <ToolBlock key={block.id} block={block} index={toolIndex} total={toolCount} />;
-                }
-                if (block.kind === 'iteration') {
-                    return (
-                        <div className="chat-iteration" key={block.id}>
-                            <span className="chat-iteration-label">{block.title}</span>
-                        </div>
-                    );
-                }
-                if (block.kind === 'note') {
-                    return <NoteBlock key={block.id} block={block} />;
-                }
-                if (block.kind === 'usage') {
-                    return <UsageSummaryBlock key={block.id} data={block.data} />;
-                }
-                return null;
-            })}
-            <EventLog events={events} />
-            {body.trim() && (isAssistant && !streaming ? (
-                <section className="chat-task-summary" aria-label={t('chat.taskSummary')} data-chat-summary>
-                    <details key={body.length} open>
-                        <summary className="chat-task-summary-title">{t('chat.taskSummary')}</summary>
-                        <div className="chat-task-summary-content"><MarkdownView content={body} /></div>
-                    </details>
-                </section>
+            {hasProcess && (
+                <ProcessGroup count={rowCount} running={streaming}>
+                    {rows}
+                    <EventLog events={events} />
+                </ProcessGroup>
+            )}
+            {body.trim() ? (
+                isAssistant ? (
+                    <section className="chat-reply" data-chat-reply aria-label={t('chat.reply', null, '助手回复')}>
+                        {streaming ? <pre className="chat-stream-text">{body}</pre> : <MarkdownView content={body} />}
+                    </section>
+                ) : (
+                    <div className="chat-md"><MarkdownView content={body} /></div>
+                )
             ) : streaming ? (
-                <pre className="chat-pre chat-stream-text">{body}</pre>
-            ) : <MarkdownView content={body} />)}
-            {!body.trim() && streaming && <div className="chat-stream-placeholder">正在生成…</div>}
+                <div className="chat-stream-placeholder">正在生成…</div>
+            ) : null}
         </div>
     );
-});
+}
 
 export default TurnBody;

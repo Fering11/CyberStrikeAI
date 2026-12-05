@@ -157,7 +157,7 @@ export default function Composer({
     };
 
     return (
-        <div className="chat-composer">
+        <div className="chat-composer chat-scroll">
             {blocked && (
                 <Banner
                     type="warning"
@@ -180,7 +180,7 @@ export default function Composer({
                             onChange={onModeChange}
                             prefix={<IconDesktop aria-hidden="true" />}
                             className="chat-context-select chat-composer-mode"
-                            dropdownClassName="chat-mode-dropdown"
+                            dropdownClassName="chat-mode-dropdown chat-scroll"
                             size="small"
                             position="topLeft"
                             aria-labelledby={modeLabelId}
@@ -197,7 +197,7 @@ export default function Composer({
                             }}
                             prefix={<IconFolder aria-hidden="true" />}
                             className="chat-context-select chat-composer-project"
-                            dropdownClassName="chat-project-dropdown"
+                            dropdownClassName="chat-project-dropdown chat-scroll"
                             dropdownMatchSelectWidth={false}
                             position="topLeft"
                             size="small"
@@ -217,7 +217,7 @@ export default function Composer({
                                         ? <span className="chat-role-icon" aria-hidden="true">{selectedRole.icon}</span>
                                         : <IconUser aria-hidden="true" />}
                                     className="chat-context-select chat-composer-role"
-                                    dropdownClassName="chat-role-dropdown"
+                                    dropdownClassName="chat-role-dropdown chat-scroll"
                                     dropdownMatchSelectWidth={false}
                                     position="topLeft"
                                     size="small"

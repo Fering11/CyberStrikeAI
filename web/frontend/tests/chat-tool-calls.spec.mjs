@@ -12,13 +12,13 @@ async function expectToolCalls(row) {
     await expect(tools).toHaveCount(2);
     const execute = tools.filter({ hasText: 'execute (1/2)' });
     await expect(execute).toContainText('完成');
-    await execute.locator('.semi-collapse-header').click();
+    await execute.locator('.chat-flow-row-head').click();
     await expect(execute.locator('pre').nth(0)).toHaveText(/"command": "fixture command"/);
     await expect(execute.locator('pre').nth(1)).toHaveText('fixture output');
 
     const read = tools.filter({ hasText: 'read_file (2/2)' });
     await expect(read).toContainText('失败');
-    await read.locator('.semi-collapse-header').click();
+    await read.locator('.chat-flow-row-head').click();
     await expect(read.locator('pre').nth(0)).toHaveText(/"path": "fixture.txt"/);
     await expect(read.locator('pre').nth(1)).toHaveText(/"content":\s*"fixture file"/);
 }

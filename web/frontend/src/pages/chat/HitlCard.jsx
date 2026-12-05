@@ -1,7 +1,7 @@
 /** 内联 HITL 审批卡：显示待审批工具与参数，支持批准 / 拒绝 / 忽略。 */
 import { useMemo, useState } from 'react';
 import { Button, Card, Collapse, Input, Space, Tag, Typography } from '@douyinfe/semi-ui';
-import { IconTick, IconClose } from '@douyinfe/semi-icons';
+import { IconAlertCircle, IconTick, IconClose } from '@douyinfe/semi-icons';
 import { useT } from '../../lib/i18n';
 import { formatDateTime } from '../../lib/format';
 import { prettyJson } from './stream';
@@ -53,6 +53,7 @@ export default function HitlCard({ item, busy, readOnly, onApprove, onReject, on
             bordered
             title={(
                 <span className="chat-hitl-title">
+                    <IconAlertCircle className="chat-hitl-icon" aria-hidden="true" />
                     <span>{t('chat.hitlTitle', null, '人工审批')}</span>
                     <Tag size="small" color="orange" shape="circle">{modeLabel}</Tag>
                     <span className="chat-hitl-tool">{data.toolName}</span>
@@ -70,31 +71,27 @@ export default function HitlCard({ item, busy, readOnly, onApprove, onReject, on
                 {data.conversationId && <Text type="tertiary" size="small">会话：{String(data.conversationId).slice(0, 8)}</Text>}
             </div>
             {argsText && (
-                <Collapse className="chat-block-collapse">
+                <Collapse className="chat-block-collapse chat-hitl-args" defaultActiveKey="1">
                     <Collapse.Panel itemKey="1" header={<span className="chat-block-title">调用参数</span>}>
-                        <pre className="chat-pre">{argsText}</pre>
+                        <pre className="chat-pre chat-hitl-pre">{argsText}</pre>
                     </Collapse.Panel>
                 </Collapse>
             )}
+            <Input
+                size="small"
+                placeholder={t('chat.hitlComment', null, '审批备注（拒绝时建议填写原因）')}
+                disabled={readOnly}
+                value={comment}
+                onChange={setComment}
+                className="chat-hitl-comment"
+            />
             <div className="chat-hitl-actions">
-                <Input
-                    size="small"
-                    placeholder={t('chat.hitlComment', null, '审批备注（拒绝时建议填写原因）')}
-                    disabled={readOnly}
-                    value={comment}
-                    onChange={setComment}
-                    className="chat-hitl-comment"
-                />
-                <Space>
-                    <Button
-                        theme="solid"
-                        size="small"
-                        icon={<IconTick />}
-                        disabled={disabled}
-                        onClick={() => onApprove(data, comment)}
-                    >
-                        {t('chat.hitlApprove', null, '批准')}
+                <div className="chat-hitl-actions-secondary">
+                    <Button size="small" theme="borderless" disabled={disabled} onClick={() => onDismiss(data)}>
+                        {t('chat.hitlDismiss', null, '忽略')}
                     </Button>
+                </div>
+                <Space>
                     <Button
                         type="danger"
                         size="small"
@@ -104,8 +101,14 @@ export default function HitlCard({ item, busy, readOnly, onApprove, onReject, on
                     >
                         {t('chat.hitlReject', null, '拒绝')}
                     </Button>
-                    <Button size="small" theme="borderless" disabled={disabled} onClick={() => onDismiss(data)}>
-                        {t('chat.hitlDismiss', null, '忽略')}
+                    <Button
+                        theme="solid"
+                        size="small"
+                        icon={<IconTick />}
+                        disabled={disabled}
+                        onClick={() => onApprove(data, comment)}
+                    >
+                        {t('chat.hitlApprove', null, '批准')}
                     </Button>
                 </Space>
             </div>

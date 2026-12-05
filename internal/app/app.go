@@ -1644,6 +1644,8 @@ func setupRoutes(
 
 	// 前端页面
 	router.GET("/", func(c *gin.Context) {
+		// 入口文档用协商缓存：每次以 If-Modified-Since 校验，未修改返回 304；
+		// 重新构建后 mtime 变化，刷新即拿到引用新哈希的 index.html。
 		c.Header("Cache-Control", "no-cache")
 		c.File("./web/static/app/index.html")
 	})

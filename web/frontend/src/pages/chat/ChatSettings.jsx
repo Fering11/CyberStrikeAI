@@ -79,7 +79,7 @@ function SettingSelect({ label, ...props }) {
     return (
         <div className="chat-setting-field">
             <Text id={id} strong>{label}</Text>
-            <Select aria-labelledby={id} {...props} />
+            <Select aria-labelledby={id} dropdownClassName="chat-setting-dropdown chat-scroll" {...props} />
         </div>
     );
 }
@@ -151,6 +151,7 @@ export function ModelSettings({ model, busy, canReadConfig }) {
                     <span id={channelLabelId} hidden>{t('chat.aiChannelLabel', null, 'AI 通道')}</span>
                     <Select
                         className="chat-reasoning-channel"
+                        dropdownClassName="chat-channel-dropdown chat-scroll"
                         aria-labelledby={channelLabelId}
                         value={model.channel}
                         optionList={channelOptions}

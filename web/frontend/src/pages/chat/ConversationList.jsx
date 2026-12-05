@@ -253,6 +253,7 @@ export default function ConversationList({
                     optionList={projectOptions}
                     onChange={onProjectChange}
                     className="chat-sidebar-project"
+                    dropdownClassName="chat-project-filter-dropdown chat-scroll"
                     aria-labelledby={filterProjectLabelId}
                     placeholder={t('chat.filterByProject', null, '按项目过滤')}
                 />
@@ -308,7 +309,7 @@ export default function ConversationList({
                     </Button>
                 </div>
             )}
-            <div className="chat-conv-list">
+            <div className="chat-conv-list chat-scroll">
                 <ErrorBanner error={error} onRetry={onRetry} />
                 {!groups.length && !loading && !error && (
                     <Empty title={t('chat.noHistoryConversations', null, '暂无历史对话')} description={null} className="chat-sidebar-empty" />

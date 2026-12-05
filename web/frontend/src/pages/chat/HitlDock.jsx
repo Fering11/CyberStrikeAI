@@ -11,7 +11,7 @@ export default function HitlDock({ items, busyId, readOnly, onRefresh, onDecide,
     const list = Array.isArray(items) ? items : [];
     if (!list.length) return null;
     return (
-        <div className="chat-hitl-dock">
+        <div className="chat-hitl-dock chat-scroll">
             <div className="chat-hitl-dock-head">
                 <Text strong>{t('chat.pendingApprovals', { count: list.length }, `待审批 ${list.length}`)}</Text>
                 <Button size="small" theme="borderless" icon={<IconRefresh />} onClick={onRefresh} />

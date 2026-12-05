@@ -1,5 +1,6 @@
 /** 对话工作台：会话列表、消息区、流式发送、审批和执行计划。 */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { Button, Collapse, Progress, SideSheet, Typography } from '@douyinfe/semi-ui';
 
@@ -16,6 +17,7 @@ import ChatHeader from './ChatHeader';
 import ChatSettings from './ChatSettings';
 import ConversationList from './ConversationList';
 import MessageList from './MessageList';
+import TrajectoryPanel from './TrajectoryPanel';
 import Composer, { AGENT_MODES } from './Composer';
 import HitlDock from './HitlDock';
 import PlanTasksSheet from './PlanTasksSheet';
@@ -71,6 +73,21 @@ export default function Page() {
 
     const [searchParams, setSearchParams] = useSearchParams();
     const conversationId = searchParams.get('conversation') || '';
+    const view = searchParams.get('view') === 'trajectory' ? 'trajectory' : 'chat';
+    const changeView = useCallback(next => {
+        const params = new URLSearchParams(searchParams);
+        if (next === 'trajectory') params.set('view', 'trajectory');
+        else params.delete('view');
+        setSearchParams(params, { replace: true });
+    }, [searchParams, setSearchParams]);
+    // 切换会话时保留当前视图（对话 / 轨迹），只替换 conversation 参数。
+    const setConversationParam = useCallback((id, options = {}) => {
+        setSearchParams(previous => {
+            const params = new URLSearchParams(previous);
+            params.set('conversation', id);
+            return params;
+        }, { replace: Boolean(options.replace) });
+    }, [setSearchParams]);
     const conversationRef = useRef(conversationId);
     const boundByRun = useRef(null);
     useLayoutEffect(() => { conversationRef.current = conversationId; }, [conversationId]);
@@ -106,6 +123,8 @@ export default function Page() {
     const setDraft = value => updateComposer(conversationId, current => ({ ...current, draft: value }));
     const [approvalSnapshot, setApprovalSnapshot] = useState(null);
     const hitlPending = canReadHitl && approvalSnapshot?.id === conversationId ? approvalSnapshot.items : [];
+    // 顶栏红点需要跨会话：单独轮询全量待审批，避免只看当前会话。
+    const [pendingApprovalIds, setPendingApprovalIds] = useState(() => new Set());
     const [hitlBusy, setHitlBusy] = useState('');
     const [plan, setPlan] = useState(EMPTY_PLAN);
     const [planLoading, setPlanLoading] = useState(false);
@@ -118,7 +137,6 @@ export default function Page() {
     const detailInFlightRef = useRef({ id: '', active: false });
     const hitlSeq = useRef(0);
     const planSeq = useRef(0);
-    const [stoppingIds, setStoppingIds] = useState(() => new Set());
     const activeTask = useResource(async ({ signal } = {}) => {
         const payload = await api.get('/agent-loop/tasks', null, { signal });
         const tasks = Array.isArray(payload?.tasks) ? payload.tasks.filter(Boolean) : [];
@@ -269,6 +287,28 @@ export default function Page() {
         }
     }, [canReadHitl]);
 
+    const refreshAllHitl = useCallback(async () => {
+        if (!canReadHitl) return;
+        try {
+            const payload = await api.get('/hitl/pending', { pageSize: 200 });
+            const ids = new Set((Array.isArray(payload?.items) ? payload.items : [])
+                .map(item => String(item?.conversationId || '').trim())
+                .filter(Boolean));
+            setPendingApprovalIds(previous => (
+                previous.size === ids.size && [...ids].every(id => previous.has(id)) ? previous : ids
+            ));
+        } catch (error) {
+            /* 顶栏状态失败时保留上一次结果 */
+        }
+    }, [canReadHitl]);
+
+    useEffect(() => { refreshAllHitl(); }, [refreshAllHitl]);
+    useInterval(refreshAllHitl, 5000);
+    const handleHitlEvent = useCallback(() => {
+        refreshHitl();
+        refreshAllHitl();
+    }, [refreshHitl, refreshAllHitl]);
+
     const refreshPlan = useCallback(async () => {
         const id = conversationRef.current;
         if (!id) {
@@ -297,9 +337,9 @@ export default function Page() {
             next.set(id, pendingRoleRef.current);
             return next;
         });
-        setSearchParams({ conversation: id }, { replace: true });
+        setConversationParam(id, { replace: true });
         reloadConversations.current?.({ silent: true });
-    }, [setSearchParams]);
+    }, [setConversationParam]);
 
     const syncActiveTasks = useCallback(() => {
         reloadActiveTasks.current?.({ silent: true, force: true });
@@ -318,7 +358,7 @@ export default function Page() {
         requestDetailReload: loadDetail,
         onTaskStarted: syncActiveTasks,
         onSettled: settleRun,
-        onHitlEvent: refreshHitl,
+        onHitlEvent: handleHitlEvent,
         onPlanTool: refreshPlan,
         t
     });
@@ -385,43 +425,24 @@ export default function Page() {
     const stopTask = useCallback(async (targetId = '') => {
         if (!canStop) return;
         const requested = typeof targetId === 'string' ? targetId.trim() : '';
-        const effectiveId = requested || conversationRef.current || live?.conversationId || '';
-        if (effectiveId) {
-            setStoppingIds(previous => {
-                const next = new Set(previous);
-                next.add(effectiveId);
-                return next;
-            });
-        }
-        try {
-            await run.stop(requested);
-            await reloadActiveTasks.current?.({ silent: true, force: true });
+        await run.stop(requested);
+        await reloadActiveTasks.current?.({ silent: true, force: true });
+        reloadConversations.current?.({ silent: true });
+        refreshHitl();
+        refreshPlan();
+        setTimeout(() => {
+            reloadActiveTasks.current?.({ silent: true, force: true });
             reloadConversations.current?.({ silent: true });
             refreshHitl();
             refreshPlan();
-            setTimeout(() => {
-                reloadActiveTasks.current?.({ silent: true, force: true });
-                reloadConversations.current?.({ silent: true });
-                refreshHitl();
-                refreshPlan();
-            }, 950);
-        } finally {
-            if (effectiveId) {
-                setStoppingIds(previous => {
-                    if (!previous.has(effectiveId)) return previous;
-                    const next = new Set(previous);
-                    next.delete(effectiveId);
-                    return next;
-                });
-            }
-        }
-    }, [canStop, live?.conversationId, refreshHitl, refreshPlan, run]);
+        }, 950);
+    }, [canStop, refreshHitl, refreshPlan, run]);
 
     const selectConversation = useCallback(id => {
         if (!id) return;
-        if (id !== conversationRef.current) setSearchParams({ conversation: id });
+        if (id !== conversationRef.current) setConversationParam(id);
         setSidebarOpen(false);
-    }, [setSearchParams]);
+    }, [setConversationParam]);
 
     const reloadList = useCallback(() => {
         reloadConversations.current?.({ silent: true });
@@ -490,8 +511,9 @@ export default function Page() {
                 setHitlBusy('');
                 refreshHitl();
             }
+            refreshAllHitl();
         }
-    }, [approvalSnapshot, canDecideHitl, refreshHitl, t]);
+    }, [approvalSnapshot, canDecideHitl, refreshHitl, refreshAllHitl, t]);
 
     const dismissHitl = useCallback(async item => {
         const id = conversationRef.current;
@@ -511,8 +533,9 @@ export default function Page() {
                 setHitlBusy('');
                 refreshHitl();
             }
+            refreshAllHitl();
         }
-    }, [approvalSnapshot, canDecideHitl, refreshHitl, t]);
+    }, [approvalSnapshot, canDecideHitl, refreshHitl, refreshAllHitl, t]);
 
     const uploadFiles = useCallback(async files => {
         const id = conversationRef.current;
@@ -772,7 +795,17 @@ export default function Page() {
     ), [conversationId, loadDetail]);
 
     return (
-        <div className="chat-page">
+        <>
+            <HeaderTaskPortal>
+                <ActiveTasksBar
+                    tasks={activeTasks}
+                    currentConversationId={conversationId}
+                    currentConversationTitle={conversation?.id === conversationId ? conversation?.title : ''}
+                    waitingConversationIds={pendingApprovalIds}
+                    onSelect={selectConversation}
+                />
+            </HeaderTaskPortal>
+            <div className="chat-page">
             {!narrow && <aside className="chat-sidebar">{sidebar}</aside>}
             <section className="chat-main">
                 <ChatHeader
@@ -791,26 +824,60 @@ export default function Page() {
                     }}
                 />
                 <div className="chat-panel">
-                    <ActiveTasksBar
-                        tasks={activeTasks}
-                        currentConversationId={conversationId}
-                        currentConversationTitle={conversation?.id === conversationId ? conversation?.title : ''}
-                        canStop={canStop}
-                        stoppingIds={stoppingIds}
-                        onSelect={selectConversation}
-                        onStop={stopTask}
-                    />
-                    <MessageList
-                        conversationId={conversationId}
-                        messages={detail.messages}
-                        live={live}
-                        loading={detail.loading || Boolean(conversationId && !detail.conversation && !detail.error)}
-                        error={detail.error}
-                        onRetry={retryDetail}
-                        canDelete={canDelete}
-                        onDeleteTurn={deleteTurn}
-                    />
-                    {plan.running && plan.total > 0 && (
+                    {(conversationId || live) && (
+                        <div className="chat-view-tabs" role="tablist" aria-label="对话视图">
+                            <div className="chat-view-tabs-inner">
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    id="chat-view-tab-chat"
+                                    aria-selected={view === 'chat'}
+                                    className="chat-view-tab"
+                                    onClick={() => changeView('chat')}
+                                >
+                                    对话
+                                </button>
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    id="chat-view-tab-trajectory"
+                                    aria-selected={view === 'trajectory'}
+                                    className="chat-view-tab"
+                                    onClick={() => changeView('trajectory')}
+                                >
+                                    轨迹
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                    <div
+                        className="chat-view-body"
+                        role="tabpanel"
+                        aria-labelledby={view === 'chat' ? 'chat-view-tab-chat' : 'chat-view-tab-trajectory'}
+                    >
+                        {view === 'trajectory' ? (
+                            <TrajectoryPanel
+                                conversationId={conversationId}
+                                messages={detail.messages}
+                                live={live}
+                                loading={detail.loading || Boolean(conversationId && !detail.conversation && !detail.error)}
+                                error={detail.error}
+                                onRetry={retryDetail}
+                            />
+                        ) : (
+                            <MessageList
+                                conversationId={conversationId}
+                                messages={detail.messages}
+                                live={live}
+                                loading={detail.loading || Boolean(conversationId && !detail.conversation && !detail.error)}
+                                error={detail.error}
+                                onRetry={retryDetail}
+                                canDelete={canDelete}
+                                onDeleteTurn={deleteTurn}
+                            />
+                        )}
+                    </div>
+                    {view === 'chat' && plan.running && plan.total > 0 && (
                         <div className="chat-plan-strip">
                             <Text size="small">{t('chat.planTasks', null, '执行计划')}</Text>
                             <Progress
@@ -835,7 +902,7 @@ export default function Page() {
                             </Button>
                         </div>
                     )}
-                    {lastEvents.length > 0 && !live && (
+                    {view === 'chat' && lastEvents.length > 0 && !live && (
                         <Collapse className="chat-events-strip">
                             <Collapse.Panel itemKey="1" header={`${t('chat.rawEvents', null, '本轮原始事件')} · ${lastEvents.length}`}>
                                 <pre className="chat-pre">
@@ -919,6 +986,16 @@ export default function Page() {
                 loading={planLoading}
                 onRefresh={refreshPlan}
             />
-        </div>
+            </div>
+        </>
     );
+}
+
+/** 把运行中任务渲染到应用顶栏的插槽里；顶栏由布局渲染，页面不直接持有它。 */
+function HeaderTaskPortal({ children }) {
+    const [host, setHost] = useState(null);
+    useEffect(() => {
+        setHost(document.getElementById('cs-header-tasks'));
+    }, []);
+    return host ? createPortal(children, host) : null;
 }

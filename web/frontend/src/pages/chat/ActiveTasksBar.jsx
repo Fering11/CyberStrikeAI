@@ -1,6 +1,8 @@
-import { useMemo } from 'react';
-import { Button, Tag } from '@douyinfe/semi-ui';
-import { formatTime } from '../../lib/format';
+/**
+ * 顶栏运行中任务：每条任务是一枚紧凑的胶囊，显示转圈、≤4 字标题与运行时长。
+ * 运行中绿色打底，等待审批红色打底；点击胶囊跳转到对应会话。
+ */
+import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../../lib/i18n';
 
 export const FINAL_TASK_STATUSES = new Set([
@@ -12,16 +14,19 @@ export const FINAL_TASK_STATUSES = new Set([
 ]);
 
 const TASK_STATUS_META = {
-    running: { key: 'tasks.statusRunning', fallback: '执行中', color: 'blue' },
-    cancelling: { key: 'tasks.statusCancelling', fallback: '取消中', color: 'amber' },
-    cleaning: { key: 'tasks.statusCleaning', fallback: '清理中', color: 'amber' },
-    cleanup_failed: { key: 'tasks.statusCleanupFailed', fallback: '清理异常（自动重试）', color: 'orange' },
-    cleanup_unconfirmed: { key: 'tasks.statusCleanupUnconfirmed', fallback: '远端停止状态待确认', color: 'amber' },
-    failed: { key: 'tasks.statusFailed', fallback: '执行失败', color: 'red' },
-    timeout: { key: 'tasks.statusTimeout', fallback: '执行超时', color: 'red' },
-    cancelled: { key: 'tasks.statusCancelled', fallback: '已取消', color: 'grey' },
-    completed: { key: 'tasks.statusCompleted', fallback: '已完成', color: 'green' }
+    running: { key: 'tasks.statusRunning', fallback: '执行中' },
+    cancelling: { key: 'tasks.statusCancelling', fallback: '取消中' },
+    cleaning: { key: 'tasks.statusCleaning', fallback: '清理中' },
+    cleanup_failed: { key: 'tasks.statusCleanupFailed', fallback: '清理异常' },
+    cleanup_unconfirmed: { key: 'tasks.statusCleanupUnconfirmed', fallback: '停止待确认' },
+    failed: { key: 'tasks.statusFailed', fallback: '执行失败' },
+    timeout: { key: 'tasks.statusTimeout', fallback: '执行超时' },
+    cancelled: { key: 'tasks.statusCancelled', fallback: '已取消' },
+    completed: { key: 'tasks.statusCompleted', fallback: '已完成' }
 };
+
+const WAITING_PATTERN = /wait|pending|approv|ask/i;
+const TITLE_LIMIT = 4;
 
 function sortActiveTasks(tasks) {
     return (Array.isArray(tasks) ? tasks : [])
@@ -51,17 +56,51 @@ function resolveTaskTitle(task, currentConversationId, currentConversationTitle,
     return t('tasks.unnamedTask', null, '未命名任务');
 }
 
+/**
+ * 标题最多 4 个字符宽度：全角记 1、半角记 0.5，超出截断并加省略号。
+ * 这样中文显示 4 个字，英文/数字不会被切得过碎。
+ */
+function trimTitle(value) {
+    const chars = Array.from(String(value || '').trim());
+    const output = [];
+    let units = 0;
+    for (const char of chars) {
+        const width = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60]/.test(char) ? 1 : 0.5;
+        if (units + width > TITLE_LIMIT) return `${output.join('')}…`;
+        output.push(char);
+        units += width;
+    }
+    return output.join('');
+}
+
+function formatElapsed(startedAt, now) {
+    const start = Date.parse(startedAt || '');
+    if (!Number.isFinite(start)) return '00:00';
+    const seconds = Math.max(0, Math.floor((now - start) / 1000));
+    const pad = value => String(value).padStart(2, '0');
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    return hours > 0
+        ? `${hours}:${pad(minutes)}:${pad(seconds % 60)}`
+        : `${pad(minutes)}:${pad(seconds % 60)}`;
+}
+
 export default function ActiveTasksBar({
     tasks,
     currentConversationId = '',
     currentConversationTitle = '',
-    canStop = false,
-    stoppingIds,
-    onSelect,
-    onStop
+    waitingConversationIds,
+    onSelect
 }) {
-    const { lang, t } = useI18n();
+    const { t } = useI18n();
     const sortedTasks = useMemo(() => sortActiveTasks(tasks), [tasks]);
+    const [now, setNow] = useState(() => Date.now());
+
+    useEffect(() => {
+        if (!sortedTasks.length) return undefined;
+        const timer = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(timer);
+    }, [sortedTasks.length]);
 
     if (!sortedTasks.length) return null;
 
@@ -74,67 +113,38 @@ export default function ActiveTasksBar({
             {sortedTasks.map((task, index) => {
                 const taskConvId = String(task?.conversationId || '').trim();
                 const statusKey = String(task?.status || 'running').toLowerCase();
-                const statusMeta = TASK_STATUS_META[statusKey] || TASK_STATUS_META.running;
-                const statusLabel = t(statusMeta.key, null, statusMeta.fallback);
-                const isFinal = FINAL_TASK_STATUSES.has(statusKey);
-                const isCancelling = statusKey === 'cancelling' || Boolean(taskConvId && stoppingIds?.has(taskConvId));
+                const meta = TASK_STATUS_META[statusKey] || TASK_STATUS_META.running;
+                const isWaiting = Boolean(
+                    (taskConvId && waitingConversationIds?.has?.(taskConvId))
+                    || WAITING_PATTERN.test(statusKey)
+                );
+                const isTerminal = FINAL_TASK_STATUSES.has(statusKey);
+                const state = isWaiting ? 'waiting' : isTerminal ? (statusKey === 'completed' ? 'done' : 'failed') : 'running';
+                const statusLabel = isWaiting
+                    ? t('tasks.statusWaitingApproval', null, '待审批')
+                    : t(meta.key, null, meta.fallback);
+                const fullTitle = resolveTaskTitle(task, currentConversationId, currentConversationTitle, t);
+                const elapsed = formatElapsed(task?.startedAt, now);
                 const isCurrent = Boolean(taskConvId && taskConvId === currentConversationId);
-                const displayTitle = resolveTaskTitle(task, currentConversationId, currentConversationTitle, t);
-                const formattedTime = formatTime(task?.startedAt, lang);
-                const timeLabel = formattedTime === '—' ? '' : formattedTime;
-                const viewHint = taskConvId
-                    ? `${t('tasks.viewConversation', null, '查看对话')}：${displayTitle}`
-                    : displayTitle;
 
                 return (
-                    <div
+                    <button
                         key={task?.runId || `${taskConvId || 'task'}-${index}`}
-                        className={`chat-active-task${isCurrent ? ' is-current' : ''}${taskConvId ? ' is-clickable' : ''}`}
+                        type="button"
+                        className="chat-task-chip"
+                        data-state={state}
+                        data-current={isCurrent || undefined}
                         data-conversation-id={taskConvId || undefined}
-                        onClick={event => {
-                            if (!taskConvId) return;
-                            if (event.target.closest('.chat-active-task-stop') || event.target.closest('.chat-active-task-main')) {
-                                return;
-                            }
-                            onSelect?.(taskConvId);
-                        }}
+                        title={`${t('tasks.viewConversation', null, '查看对话')}：${fullTitle}`}
+                        aria-label={`${statusLabel} · ${fullTitle} · ${elapsed}`}
+                        aria-current={isCurrent ? 'true' : undefined}
+                        disabled={!taskConvId}
+                        onClick={() => taskConvId && onSelect?.(taskConvId)}
                     >
-                        <button
-                            type="button"
-                            className="chat-active-task-main"
-                            disabled={!taskConvId}
-                            title={viewHint}
-                            onClick={() => taskConvId && onSelect?.(taskConvId)}
-                        >
-                            <Tag
-                                size="small"
-                                shape="circle"
-                                color={statusMeta.color}
-                                type="light"
-                                className="chat-active-task-status"
-                            >
-                                {statusLabel}
-                            </Tag>
-                            <span className="chat-active-task-title">{displayTitle}</span>
-                        </button>
-                        <div className="chat-active-task-actions">
-                            {timeLabel ? <span className="chat-active-task-time">{timeLabel}</span> : null}
-                            {!isFinal && (
-                                <Button
-                                    size="small"
-                                    type="danger"
-                                    theme="light"
-                                    className="chat-active-task-stop"
-                                    disabled={!canStop || !taskConvId || isCancelling}
-                                    onClick={() => taskConvId && onStop?.(taskConvId)}
-                                >
-                                    {isCancelling
-                                        ? t('tasks.cancelling', null, '取消中...')
-                                        : t('tasks.stopTask', null, '停止任务')}
-                                </Button>
-                            )}
-                        </div>
-                    </div>
+                        <span className="chat-task-chip-spinner" aria-hidden="true" />
+                        <span className="chat-task-chip-title" title={fullTitle}>{trimTitle(fullTitle)}</span>
+                        <span className="chat-task-chip-time">{elapsed}</span>
+                    </button>
                 );
             })}
         </div>

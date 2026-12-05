@@ -106,7 +106,7 @@ test('loads conversation history in summary mode and fetches deferred tool/think
     await expect(main.locator('.chat-tool')).toContainText('完成');
 
     // Expand tool card -> fetches both deferred call args and tool result on demand.
-    await main.locator('.chat-tool .semi-collapse-header').click();
+    await main.locator('.chat-tool .chat-flow-row-head').click();
     await expect(main.locator('.chat-tool pre').nth(0)).toContainText('"target": "10.0.0.1"');
     await expect(main.locator('.chat-tool pre').nth(1)).toContainText('80/tcp open http');
     expect(detailFetches).toContain('pd-call-1');
