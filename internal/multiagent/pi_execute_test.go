@@ -2,7 +2,7 @@ package multiagent
 
 import (
 	"context"
-	"runtime"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +12,7 @@ import (
 	"cyberstrike-ai/internal/agentruntime"
 	"cyberstrike-ai/internal/config"
 	"cyberstrike-ai/internal/mcp"
+	"cyberstrike-ai/internal/security"
 	"go.uber.org/zap"
 )
 
@@ -55,8 +56,8 @@ func (r *nativeExecuteRegistry) TakeAgentExecuteAbortNote(string) string {
 
 func nativeExecuteFixture(t *testing.T) *piRun {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses the POSIX host shell")
+	if _, err := exec.LookPath(security.DefaultExecShell); err != nil {
+		t.Skip("pwsh not installed")
 	}
 	cfg := &config.Config{}
 	cfg.MultiAgent.Runtime.ReductionRootDir = t.TempDir()
@@ -74,7 +75,7 @@ func TestPiNativeExecuteUsesCurrentToolCancellationRegistry(t *testing.T) {
 	ctx := mcp.WithAgentExecuteRunRegistry(parent, registry)
 	done := make(chan agentruntime.ToolResult, 1)
 	go func() {
-		result, err := r.executePiLocal(ctx, agentruntime.ToolCall{Name: "execute", Arguments: map[string]any{"command": "sleep 30"}})
+		result, err := r.executePiLocal(ctx, agentruntime.ToolCall{Name: "execute", Arguments: map[string]any{"command": "Start-Sleep -Seconds 30"}})
 		if err != nil {
 			result.Content = err.Error()
 			result.IsError = true
@@ -112,7 +113,7 @@ func TestPiNativeExecuteStopsAfterConfiguredIdleTimeout(t *testing.T) {
 	r.cfg.Agent.ShellNoOutputTimeoutSeconds = 1
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	result, err := r.executePiLocal(ctx, agentruntime.ToolCall{Name: "execute", Arguments: map[string]any{"command": "sleep 30"}})
+	result, err := r.executePiLocal(ctx, agentruntime.ToolCall{Name: "execute", Arguments: map[string]any{"command": "Start-Sleep -Seconds 30"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,5 +122,72 @@ func TestPiNativeExecuteStopsAfterConfiguredIdleTimeout(t *testing.T) {
 	}
 	if ctx.Err() != nil {
 		t.Fatal("idle timeout depended on parent deadline")
+	}
+}
+
+// TestPiNativeExecuteUsesPwshPlainTextUTF8 验证 native execute 默认走 pwsh，
+// 且与 exec 共用纯文本（无 ANSI）与 UTF-8 前言。
+func TestPiNativeExecuteUsesPwshPlainTextUTF8(t *testing.T) {
+	r := nativeExecuteFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	result, err := r.executePiLocal(ctx, agentruntime.ToolCall{Name: "execute", Arguments: map[string]any{
+		"command": `Write-Host '彩色文本' -ForegroundColor Red; Write-Output '中文输出'; $PSVersionTable.PSVersion.Major`,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.IsError {
+		t.Fatalf("unexpected failure: %+v", result)
+	}
+	if strings.Contains(result.Content, "Exception") {
+		t.Fatalf("PowerShell exception noise in output: %q", result.Content)
+	}
+	if strings.Contains(result.Content, "\x1b[") {
+		t.Fatalf("ANSI escape leaked in plain-text mode: %q", result.Content)
+	}
+	if !strings.Contains(result.Content, "彩色文本") || !strings.Contains(result.Content, "中文输出") {
+		t.Fatalf("UTF-8/color handling broken: %q", result.Content)
+	}
+	if !strings.Contains(strings.TrimSpace(result.Content), "7") {
+		t.Fatalf("expected PowerShell 7 major version: %q", result.Content)
+	}
+}
+
+// TestPiNativeExecuteTimeoutParameter 验证 native execute 的 timeout 参数（秒）。
+func TestPiNativeExecuteTimeoutParameter(t *testing.T) {
+	r := nativeExecuteFixture(t)
+	start := time.Now()
+	result, err := r.executePiLocal(context.Background(), agentruntime.ToolCall{Name: "execute", Arguments: map[string]any{
+		"command": "Write-Output 'before-sleep'; Start-Sleep -Seconds 30",
+		"timeout": float64(1),
+	}})
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.IsError {
+		t.Fatalf("expected timeout error: %+v", result)
+	}
+	if elapsed > 10*time.Second {
+		t.Fatalf("timeout not enforced, elapsed=%s", elapsed)
+	}
+	if !strings.Contains(result.Content, "命令执行超时") {
+		t.Fatalf("missing timeout message: %q", result.Content)
+	}
+	if !strings.Contains(result.Content, "before-sleep") {
+		t.Fatalf("partial output should be preserved: %q", result.Content)
+	}
+}
+
+// TestPiNativeExecuteRejectsMissingShell 验证默认 pwsh 缺失时给出可读错误而非裸 exec 错误。
+func TestPiNativeExecuteRejectsMissingShell(t *testing.T) {
+	r := nativeExecuteFixture(t)
+	_, err := r.executePiLocal(context.Background(), agentruntime.ToolCall{Name: "execute", Arguments: map[string]any{
+		"command": "Write-Output hi",
+		"shell":   "definitely-not-a-shell-xyz",
+	}})
+	if err == nil || !strings.Contains(err.Error(), "未找到 shell 可执行文件") {
+		t.Fatalf("expected missing-shell error, got %v", err)
 	}
 }

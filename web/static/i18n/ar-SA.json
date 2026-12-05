@@ -99,7 +99,11 @@
     "usernamePlaceholder": "admin",
     "passwordLabel": "كلمة المرور",
     "passwordPlaceholder": "أدخل كلمة المرور",
-    "submit": "تسجيل الدخول"
+    "submit": "تسجيل الدخول",
+    "rememberPassword": "تذكّر كلمة المرور",
+    "autoLogin": "تسجيل الدخول تلقائياً",
+    "autoLoginFailed": "فشل تسجيل الدخول التلقائي وتم حذف كلمة المرور المحفوظة. أدخلها مرة أخرى.",
+    "vaultUnavailable": "يتطلّب حفظ كلمة المرور سياقاً آمناً (HTTPS أو localhost). ميزة تذكّر كلمة المرور غير متاحة هنا."
   },
   "update": {
     "title": "تحديث بنقرة واحدة",

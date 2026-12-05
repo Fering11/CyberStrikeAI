@@ -1,28 +1,64 @@
-import { useState } from 'react';
-import { Banner, Button, Card, Form, Typography } from '@douyinfe/semi-ui';
+import { useRef, useState } from 'react';
+import { Banner, Button, Card, Checkbox, Form, Typography } from '@douyinfe/semi-ui';
 import { IconArticle, IconBranch, IconBriefcase, IconLock, IconShield, IconUser } from '@douyinfe/semi-icons';
 import { useAuth } from '../lib/auth';
 import { useT } from '../lib/i18n';
 import { errorMessage } from '../lib/http';
+import { clearCredential, isVaultSupported, saveCredential } from '../lib/credential-vault';
+import { readLoginPrefs, writeLoginPrefs } from '../lib/login-prefs';
 
 const { Title, Text, Paragraph } = Typography;
 
 export default function LoginPage() {
-    const { login } = useAuth();
+    const { login, autoLoginFailed } = useAuth();
     const t = useT();
+    const prefs = useRef(readLoginPrefs()).current;
+    const vaultReady = isVaultSupported();
+
     const [loading, setLoading] = useState(false);
-    const [error, setError] = useState('');
+    const [error, setError] = useState(
+        autoLoginFailed ? t('login.autoLoginFailed', null, '自动登录失败，已清除保存的密码，请重新输入') : ''
+    );
+    const [rememberPassword, setRememberPassword] = useState(Boolean(prefs.rememberPassword && vaultReady));
+    const [autoLogin, setAutoLogin] = useState(Boolean(prefs.autoLogin && vaultReady));
+
+    function toggleRemember(next) {
+        setRememberPassword(next);
+        if (!next) setAutoLogin(false);
+    }
+
+    function toggleAutoLogin(next) {
+        setAutoLogin(next);
+        if (next) setRememberPassword(true);
+    }
 
     async function submit(values) {
         setLoading(true);
         setError('');
+        const username = String(values.username || '').trim();
+        const password = String(values.password || '');
         try {
-            await login(values.username, values.password);
+            await login(username, password);
         } catch (err) {
             setError(errorMessage(err, t('login.loginFailed', null, '登录失败')));
-        } finally {
             setLoading(false);
+            return;
         }
+
+        // 登录成功后再落盘，避免错误密码覆盖已保存的有效凭据
+        try {
+            const persist = Boolean(rememberPassword && vaultReady);
+            if (persist) await saveCredential(username, password);
+            else await clearCredential();
+            writeLoginPrefs({
+                username,
+                rememberPassword: persist,
+                autoLogin: Boolean(autoLogin && persist)
+            });
+        } catch (err) {
+            console.warn('保存登录凭据失败:', err);
+        }
+        setLoading(false);
     }
 
     return (
@@ -48,7 +84,7 @@ export default function LoginPage() {
                 <Card className="cs-login-card" bordered={false}>
                     <Title heading={2} className="cs-login-form-heading">{t('login.welcome', null, '欢迎回来')}</Title>
                     <Text type="tertiary">{t('login.welcomeHint', null, '登录你的安全工作台，继续探索。')}</Text>
-                    <Form onSubmit={submit} className="cs-login-form">
+                    <Form onSubmit={submit} className="cs-login-form" initValues={{ username: prefs.username }}>
                         {error && <Banner type="danger" description={error} closeIcon={null} className="cs-error-banner" />}
                         <Form.Input
                             field="username"
@@ -69,6 +105,27 @@ export default function LoginPage() {
                             placeholder={t('login.passwordPlaceholder', null, '请输入密码')}
                             rules={[{ required: true, message: t('login.passwordRequired', null, '请输入密码') }]}
                         />
+                        <div className="cs-login-options">
+                            <Checkbox
+                                checked={rememberPassword}
+                                disabled={!vaultReady}
+                                onChange={event => toggleRemember(Boolean(event.target.checked))}
+                            >
+                                {t('login.rememberPassword', null, '记住密码')}
+                            </Checkbox>
+                            <Checkbox
+                                checked={autoLogin}
+                                disabled={!vaultReady}
+                                onChange={event => toggleAutoLogin(Boolean(event.target.checked))}
+                            >
+                                {t('login.autoLogin', null, '自动登录')}
+                            </Checkbox>
+                        </div>
+                        {!vaultReady && (
+                            <Text type="tertiary" size="small" className="cs-login-vault-hint">
+                                {t('login.vaultUnavailable', null, '当前访问方式无法加密保存密码（需 HTTPS 或 localhost），本页不支持记住密码。')}
+                            </Text>
+                        )}
                         <Button htmlType="submit" theme="solid" type="primary" size="large" block loading={loading}>
                             {t('login.submit', null, '登录')}
                         </Button>

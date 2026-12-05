@@ -99,7 +99,11 @@
     "usernamePlaceholder": "admin",
     "passwordLabel": "Password",
     "passwordPlaceholder": "Enter password",
-    "submit": "Sign in"
+    "submit": "Sign in",
+    "rememberPassword": "Remember password",
+    "autoLogin": "Sign in automatically",
+    "autoLoginFailed": "Automatic sign-in failed and the saved password was cleared. Please enter it again.",
+    "vaultUnavailable": "Saving the password requires a secure context (HTTPS or localhost). Password memory is unavailable here."
   },
   "update": {
     "title": "One-Click Update",

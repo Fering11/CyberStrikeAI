@@ -232,19 +232,7 @@ func waitShellSessions(sessions []*ShellSession, timeout time.Duration) bool {
 // shell executes the job in the foreground internally, keeping a waitable root
 // alive; tool completion must not cancel the job's lifetime.
 func StartManagedBackground(ctx context.Context, shell, command, dir string) (*ShellSession, error) {
-	if ProcessScopeFromContext(ctx) == nil {
-		return nil, ErrBackgroundNeedsTask
-	}
-	cmd := exec.Command(shell, "-c", PrepareShellCommandForExecute(command))
-	cmd.Dir = dir
-	ConfigureShellCmdForAgentExecute(cmd)
-	// Nil output streams use /dev/null; background output cannot hold tool pipes.
-	session, err := StartShellSessionContext(ctx, cmd)
-	if err != nil {
-		return nil, err
-	}
-	go func() { _ = session.Wait() }()
-	return session, nil
+	return StartManagedBackgroundCommand(ctx, shell, command, dir)
 }
 
 func (s *ProcessScope) closeGuard() error {

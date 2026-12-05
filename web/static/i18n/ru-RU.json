@@ -99,7 +99,11 @@
     "usernamePlaceholder": "admin",
     "passwordLabel": "Пароль",
     "passwordPlaceholder": "Введите пароль",
-    "submit": "Войти"
+    "submit": "Войти",
+    "rememberPassword": "Запомнить пароль",
+    "autoLogin": "Входить автоматически",
+    "autoLoginFailed": "Автоматический вход не удался, сохранённый пароль удалён. Введите его снова.",
+    "vaultUnavailable": "Для сохранения пароля требуется защищённый контекст (HTTPS или localhost). Запоминание пароля здесь недоступно."
   },
   "update": {
     "title": "Обновление в один клик",

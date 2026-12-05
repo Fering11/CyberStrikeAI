@@ -99,7 +99,11 @@
     "usernamePlaceholder": "admin",
     "passwordLabel": "密码",
     "passwordPlaceholder": "输入登录密码",
-    "submit": "登录"
+    "submit": "登录",
+    "rememberPassword": "记住密码",
+    "autoLogin": "自动登录",
+    "autoLoginFailed": "自动登录失败，已清除保存的密码，请重新输入",
+    "vaultUnavailable": "当前访问方式无法加密保存密码（需 HTTPS 或 localhost），本页不支持记住密码。"
   },
   "update": {
     "title": "一键更新",

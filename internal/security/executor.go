@@ -3,6 +3,7 @@ package security
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -808,12 +809,21 @@ func (e *Executor) executeSystemCommand(ctx context.Context, args map[string]int
 		zap.String("command", command),
 	)
 
-	command = PrepareShellCommandForExecute(command)
+	command = strings.TrimSpace(command)
 
-	// 获取shell类型（可选，默认为sh）
-	shell := "sh"
-	if s, ok := args["shell"].(string); ok && s != "" {
-		shell = s
+	// 获取shell类型（可选，默认 PowerShell 7 / pwsh）
+	shell := DefaultExecShell
+	if s, ok := args["shell"].(string); ok && strings.TrimSpace(s) != "" {
+		shell = strings.TrimSpace(s)
+	}
+
+	// 可选：本次调用的超时（秒）。0/未填=沿用全局 agent.tool_timeout_minutes；-1=不额外限制。
+	timeoutSeconds := ParseExecTimeoutSeconds(args["timeout"])
+	runCtx := ctx
+	if timeoutSeconds > 0 {
+		var cancel context.CancelFunc
+		runCtx, cancel = context.WithTimeout(ctx, time.Duration(timeoutSeconds)*time.Second)
+		defer cancel()
 	}
 
 	// 获取工作目录（可选）
@@ -822,16 +832,23 @@ func (e *Executor) executeSystemCommand(ctx context.Context, args map[string]int
 		workDir = wd
 	}
 
-	// 检测是否为后台命令（包含 & 符号，但不在引号内）
-	isBackground := IsBackgroundShellCommand(command)
+	// shell 不存在时给出明确提示，避免模型只看到裸 exec error。
+	if _, lookErr := exec.LookPath(shell); lookErr != nil {
+		return &mcp.ToolResult{Content: []mcp.Content{{Type: "text", Text: fmt.Sprintf(
+			"错误: 未找到 shell 可执行文件 %q。exec 默认使用 PowerShell 7（pwsh），请确认已安装并加入 PATH；如确需 POSIX shell，可显式传 shell=sh。", shell)}}, IsError: true}, nil
+	}
+
+	// 按 shell 类型注入非交互/无颜色/UTF-8 前言；PowerShell 的 & 不是后台符号，故不参与 POSIX 后台改写。
+	prepared := PrepareCommandForShell(shell, command)
+
+	// 检测是否为后台命令（仅 POSIX shell：末尾独立 &）
+	isBackground := !IsPwshShell(shell) && IsBackgroundShellCommand(prepared)
 
 	// 构建命令
-	var cmd *exec.Cmd
+	shellBin, shellArgs := BuildShellInvocation(shell, prepared)
+	cmd := exec.CommandContext(runCtx, shellBin, shellArgs...)
 	if workDir != "" {
-		cmd = exec.CommandContext(ctx, shell, "-c", command)
 		cmd.Dir = workDir
-	} else {
-		cmd = exec.CommandContext(ctx, shell, "-c", command)
 	}
 	ConfigureShellCmdForAgentExecute(cmd)
 
@@ -840,12 +857,13 @@ func (e *Executor) executeSystemCommand(ctx context.Context, args map[string]int
 		zap.String("command", command),
 		zap.String("shell", shell),
 		zap.String("workdir", workDir),
+		zap.Int("timeoutSeconds", timeoutSeconds),
 		zap.Bool("isBackground", isBackground),
 	)
 
 	if isBackground {
 		job := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(command), "&"))
-		session, err := StartManagedBackground(ctx, shell, job, workDir)
+		session, err := StartManagedBackgroundCommand(ctx, shell, job, workDir)
 		if err != nil {
 			return &mcp.ToolResult{Content: []mcp.Content{{Type: "text", Text: fmt.Sprintf("后台命令启动失败: %v", err)}}, IsError: true}, nil
 		}
@@ -859,26 +877,26 @@ func (e *Executor) executeSystemCommand(ctx context.Context, args map[string]int
 	// 若上层提供工具输出增量回调，或当前处于 MCP execution 中，则边执行边流式读取。
 	if cb, ok := ctx.Value(ToolOutputCallbackCtxKey).(ToolOutputCallback); (ok && cb != nil) || mcp.MCPExecutionIDFromContext(ctx) != "" {
 		cb = e.wrapToolOutputCallback(ctx, cb)
-		output, err = streamCommandOutput(ctx, cmd, cb, ResolveShellNoOutputTimeoutSeconds(e.shellNoOutputTimeoutSec), e.toolOutputMaxBytes, spill)
+		output, err = streamCommandOutput(runCtx, cmd, cb, ResolveShellNoOutputTimeoutSeconds(e.shellNoOutputTimeoutSec), e.toolOutputMaxBytes, spill)
 		if err != nil && shouldRetryWithPTY(output) {
 			e.logger.Info("检测到系统命令需要 TTY，使用 PTY 重试")
-			cmd2 := exec.CommandContext(ctx, shell, "-c", command)
+			cmd2 := exec.CommandContext(runCtx, shellBin, shellArgs...)
 			if workDir != "" {
 				cmd2.Dir = workDir
 			}
 			ConfigureShellCmdForAgentExecute(cmd2)
-			output, err = runCommandWithPTY(ctx, cmd2, cb, e.toolOutputMaxBytes, spill)
+			output, err = runCommandWithPTY(runCtx, cmd2, cb, e.toolOutputMaxBytes, spill)
 		}
 	} else {
-		output, err = combinedOutputCancellableWithLimit(ctx, cmd, e.toolOutputMaxBytes, spill)
+		output, err = combinedOutputCancellableWithLimit(runCtx, cmd, e.toolOutputMaxBytes, spill)
 		if err != nil && shouldRetryWithPTY(output) {
 			e.logger.Info("检测到系统命令需要 TTY，使用 PTY 重试")
-			cmd2 := exec.CommandContext(ctx, shell, "-c", command)
+			cmd2 := exec.CommandContext(runCtx, shellBin, shellArgs...)
 			if workDir != "" {
 				cmd2.Dir = workDir
 			}
 			ConfigureShellCmdForAgentExecute(cmd2)
-			output, err = runCommandWithPTY(ctx, cmd2, nil, e.toolOutputMaxBytes, spill)
+			output, err = runCommandWithPTY(runCtx, cmd2, nil, e.toolOutputMaxBytes, spill)
 		}
 	}
 	if err != nil {
@@ -887,6 +905,18 @@ func (e *Executor) executeSystemCommand(ctx context.Context, args map[string]int
 			zap.Error(err),
 			zap.String("output", string(output)),
 		)
+		// 本次调用显式传入 timeout 且到期：给出可读的超时说明（含已产生输出）。
+		if timeoutSeconds > 0 && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			return &mcp.ToolResult{
+				Content: []mcp.Content{
+					{
+						Type: "text",
+						Text: FormatExecTimeoutMessage(timeoutSeconds, output),
+					},
+				},
+				IsError: true,
+			}, nil
+		}
 		return &mcp.ToolResult{
 			Content: []mcp.Content{
 				{

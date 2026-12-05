@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/gif"
@@ -69,7 +70,7 @@ func (r *piRun) piLocalCatalog(ctx context.Context) ([]agentruntime.Tool, map[st
 			{Name: "ls", Description: "List directory entries", Parameters: piToolSchema(map[string]any{"path": str}, "path")},
 			{Name: "glob", Description: "Find files recursively by glob; supports filename patterns and path patterns with ** and subdirectory wildcards", Parameters: piToolSchema(map[string]any{"path": str, "pattern": str}, "path", "pattern")},
 			{Name: "grep", Description: "Search UTF-8 files recursively with a regular expression; skips binary files and truncates long lines", Parameters: piToolSchema(map[string]any{"path": str, "pattern": str, "include": str}, "path", "pattern")},
-			{Name: "execute", Description: "Execute a shell command in the host task context with bounded output and process-tree cancellation", Parameters: piToolSchema(map[string]any{"command": str, "cwd": str}, "command")},
+			{Name: "execute", Description: "Execute a command in PowerShell 7 (pwsh) in the host task context; output is plain text (no ANSI color) and UTF-8, with bounded output, an optional timeout in seconds, and process-tree cancellation", Parameters: piToolSchema(map[string]any{"command": str, "cwd": str, "timeout": map[string]any{"type": "integer", "minimum": -1}, "shell": str}, "command")},
 		} {
 			tools = append(tools, t)
 			names[t.Name] = true
@@ -168,11 +169,28 @@ func (r *piRun) executePiLocal(ctx context.Context, call agentruntime.ToolCall) 
 		if arg("command") == "" {
 			return result, fmt.Errorf("command is required")
 		}
-		timeout := time.Duration(agentToolTimeoutMinutes(r.cfg)) * time.Minute
+		// 与 exec 工具对齐：默认 PowerShell 7（pwsh），显式 shell 可回退到 POSIX shell。
+		shell := security.DefaultExecShell
+		if s := strings.TrimSpace(arg("shell")); s != "" {
+			shell = s
+		}
+		if _, lookErr := exec.LookPath(shell); lookErr != nil {
+			return result, fmt.Errorf("未找到 shell 可执行文件 %q：本工具默认使用 PowerShell 7（pwsh），请安装并加入 PATH，或显式传 shell=sh", shell)
+		}
+		// timeout：0/未填=沿用 agent.tool_timeout_minutes；-1=不额外限制；>0=本次硬超时（秒）。
+		timeoutSeconds := security.ParseExecTimeoutSeconds(call.Arguments["timeout"])
 		execCtx, cancel := context.WithCancel(ctx)
-		if timeout > 0 {
+		switch {
+		case timeoutSeconds > 0:
 			cancel()
-			execCtx, cancel = context.WithTimeout(ctx, timeout)
+			execCtx, cancel = context.WithTimeout(ctx, time.Duration(timeoutSeconds)*time.Second)
+		case timeoutSeconds < 0:
+			// -1：本次不额外限制
+		default:
+			if d := time.Duration(agentToolTimeoutMinutes(r.cfg)) * time.Minute; d > 0 {
+				cancel()
+				execCtx, cancel = context.WithTimeout(ctx, d)
+			}
 		}
 		defer cancel()
 		registry := mcp.AgentExecuteRunRegistryFromContext(ctx)
@@ -180,7 +198,9 @@ func (r *piRun) executePiLocal(ctx context.Context, call agentruntime.ToolCall) 
 			registry.RegisterActiveAgentExecute(r.conversationID, cancel)
 			defer registry.UnregisterActiveAgentExecute(r.conversationID)
 		}
-		cmd := exec.CommandContext(execCtx, "/bin/sh", "-c", arg("command"))
+		// 纯文本 + UTF-8 前言与 exec 共用同一实现，避免两条路径漂移。
+		shellBin, shellArgs := security.BuildShellInvocation(shell, security.PrepareCommandForShell(shell, arg("command")))
+		cmd := exec.CommandContext(execCtx, shellBin, shellArgs...)
 		cmd.Dir = arg("cwd")
 		security.ConfigureShellCmdForAgentExecute(cmd)
 		output := &piBoundedOutput{}
@@ -237,7 +257,11 @@ func (r *piRun) executePiLocal(ctx context.Context, call agentruntime.ToolCall) 
 		result.IsError = err != nil
 		result.ExecutionID = r.ag.FinishLocalToolExecution(ctx, id, call.Name, call.Arguments, result.Content, err)
 		if err != nil {
-			result.Content += "\n" + err.Error()
+			if timeoutSeconds > 0 && !idleExpired.Load() && errors.Is(execCtx.Err(), context.DeadlineExceeded) {
+				result.Content += "\n" + security.FormatExecTimeoutMessage(timeoutSeconds, "")
+			} else {
+				result.Content += "\n" + err.Error()
+			}
 		}
 		if idleExpired.Load() && err != nil {
 			result.Content += fmt.Sprintf("\nCommand stopped after %d seconds without stdout/stderr.", idleSeconds)

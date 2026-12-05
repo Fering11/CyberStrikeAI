@@ -33,6 +33,10 @@ func TerminateShellCmdSession(session *ShellSession) {
 // StreamingShell 为 native agent execute 工具提供流式 shell，行为与 exec 对齐：
 // 并发读取 stdout/stderr（定长块，非按行），避免官方 local.ExecuteStreaming 先排空 stdout
 // 导致 stderr 错误（如 sudo 密码提示）长时间不可见、UI 一直显示「执行中」。
+//
+// 注意：本类型当前无生产调用方（exec 与 Pi 的 native execute 均已统一走
+// DefaultExecShell + PrepareCommandForShell）。若后续启用本类型，须同步 shell 选择，
+// 否则会退回硬编码的 /bin/sh，与工具声明不一致。
 type StreamingShell struct{}
 
 // NewStreamingShell 创建 execute 流式 shell 实现。
